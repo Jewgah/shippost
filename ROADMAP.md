@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(engine): every draft must teach the reader something usable (2026-12-06)
+
+**Problem:** Drafts could rank high on hook and voice and still leave the reader with nothing to use: product announcements and stories that end on a moral.
+
+**Solution:** A hard "teach-something gate" in Step 6 of `engine/SKILL.md`: before ranking, each option must hand the reader a check, a rule of thumb, a reusable number, a step-by-step or a copyable before/after. A story with only a moral is rewritten (story as the hook, then 2 to 5 concrete lines) or swapped. Value under 7 is not shippable.
+
+**Files changed:** engine/SKILL.md, ROADMAP.md
+
 ## feat(video): one button makes a marketing video for a post, with a planning chat (2026-12-06)
 
 **Problem:** If the author liked a post, the only way to get a real video for it was a separate /marketing session by hand, and there was no place to say what kind of video it should be.

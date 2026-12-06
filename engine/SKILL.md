@@ -91,6 +91,8 @@ For every option write:
 
 Score each option 1–10 on: **Hook** (does line 1 stop the scroll?), **Specificity**, **Voice** (human, zero banned words), **Value** (reader learns/feels something), **CTA**, and **Owner recognition** (would a non-technical owner recognise their own week in line 1? For `client-outcome` this is the deciding dimension; for every other pillar it is the reminder that buyers read this feed too). **Any option under 5 on Owner recognition is rejected as written: rewrite its hook (usually: open on the problem a person has, not on the tool), or swap the angle, before ranking.** For `client-outcome`, also re-check the truthfulness rule from Step 2: any figure that is not in the harvest and not framed as hypothetical gets removed. **Revise weak hooks** before finalizing. Then **rank 1→5** (descending) and mark **#1 with ⭐** as the recommended pick.
 
+**Teach-something gate (hard).** Every post must be interesting AND teach something. Before ranking, ask of each option: what can the reader DO differently after reading it? It must hand them something usable: a check they can run, a rule of thumb, a formula or number they can reuse, a step-by-step, a before/after they can copy. A story that ends on a moral ("the lesson: flaky tests are sneaky") fails, however good the hook. A failing option is rewritten to add the usable part (keep the story as the hook, then give the takeaway in 2 to 5 concrete lines), or swapped for another angle. **Value under 7 = not shippable.** The `client-outcome` pillar passes when the owner can name the manual task and the hours it costs them.
+
 ## Step 6.5 — HUMANIZE (de-AI pass, before writing)
 
 Real people don't write like polished marketing copy. Pass every draft through this filter:
