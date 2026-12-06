@@ -14,6 +14,9 @@ export interface ShippostConfig {
     picksLogFile: string;
   };
   app: { port: number; theme: string };
+  /** The marketing-studio checkout the video job runs in (empty when not set up). */
+  video: { studioDir: string; brandId: string; cta: string };
+  engine: { claudeBin: string; model: string };
   // resolved absolute paths (convenience)
   resolved: {
     draftsDir: string;
@@ -73,6 +76,13 @@ export function loadConfig(): ShippostConfig {
     theme: raw.app?.theme ?? "neutral",
   };
 
+  const video = {
+    studioDir: expandTilde(raw.video?.studioDir ?? ""),
+    brandId: raw.video?.brandId ?? "",
+    cta: raw.video?.cta ?? "",
+  };
+  const engine = { claudeBin: expandTilde(raw.engine?.claudeBin ?? ""), model: raw.engine?.model ?? "" };
+
   const draftsDir = expandTilde(output.draftsDir);
   cached = {
     author,
@@ -80,6 +90,8 @@ export function loadConfig(): ShippostConfig {
     scrub,
     output,
     app,
+    video,
+    engine,
     resolved: {
       draftsDir,
       recentPostsPath: path.join(draftsDir, output.recentPostsFile),

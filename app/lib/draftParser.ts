@@ -460,3 +460,32 @@ export function removeOptionFromMarkdown(
   const kept = [...lines.slice(0, start), ...lines.slice(end)];
   return { md: kept.join("\n"), remaining: optionStarts.length - 1, removed: true };
 }
+
+/**
+ * Point option `option` at `videoPath`: its `_Video:_` line is inserted right under the option
+ * header, or replaced when the block already has one (extra ones are dropped, so exactly one
+ * stays). Option boundaries and numbering are the ones parseDraft uses. Nothing else in the file
+ * moves; another option's or the batch's `_Video:_` line is left alone. Same path twice gives the
+ * same string. Throws when the draft has no such option.
+ */
+export function setVideoLine(md: string, option: number, videoPath: string): string {
+  const eol = md.includes("\r\n") ? "\r\n" : "\n";
+  const lines = md.split(/\r?\n/);
+  const starts: number[] = [];
+  let footer = lines.length;
+  for (let i = 0; i < lines.length; i++) {
+    if (FOOTER_RE.test(lines[i])) {
+      footer = i;
+      break;
+    }
+    if (/^#{2,3}\s+/.test(lines[i])) starts.push(i);
+  }
+  const headers = starts.map((s) => parseHeader(lines[s]));
+  const numbers = assignNumbers(headers);
+  const t = numbers.findIndex((num, i) => headers[i].parsedHeader && num === option);
+  if (t === -1) throw new Error(`no option ${option} in this draft`);
+  const start = starts[t];
+  const end = t + 1 < starts.length ? starts[t + 1] : footer;
+  const body = lines.slice(start + 1, end).filter((l) => !VIDEO_LINE_RE.test(l));
+  return [...lines.slice(0, start + 1), `_Video:_ ${videoPath}`, ...body, ...lines.slice(end)].join(eol);
+}

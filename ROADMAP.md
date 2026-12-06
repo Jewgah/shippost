@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(video): one button makes a marketing video for a post, with a planning chat (2026-12-06)
+
+**Problem:** If the author liked a post, the only way to get a real video for it was a separate /marketing session by hand, and there was no place to say what kind of video it should be.
+
+**Solution:** The board's preview gets a Video panel. "Make video" (`POST /api/video {action: "make"}`) spawns `app/scripts/make-video.mjs` detached. It runs one headless Claude Code session (`engine.claudeBin`, the local subscription login) in the marketing-studio checkout (`video.studioDir`). The API key is removed from that session's env, hooks stay on, and `--safe-mode` is never passed. The session is told to render one 4:5 MP4 with the /marketing pipeline to a path the script names, within 40 minutes, with no window, no paid API and nothing posted. Progress goes to `<draftsDir>/.videos/<draft>-o<n>.job.json`, and the panel polls it every 5 s. When ffprobe accepts the render: the file becomes `.videos/<draft>-o<n>.mp4`, the option gets its `_Video:_` line (`setVideoLine`, after re-reading the draft from disk), a queued or failed LinkedIn item for that option gets it as candidate 5, and a notification says so. Otherwise the job is marked failed with the reason, and the draft and the mp4 are left alone. Only one job runs at a time (`.videos/.lock`; the route answers 409 while it is held). "Plan it with AI" is a chat with a local `claude -p` session that knows the post and can read, but not edit, the studio. It proposes concepts with a recommendation and ends with a `brief` block that the render then follows. `cleanChatReply` strips from each reply the terminal-only endings and the dash and arrow characters that the author's global rules add. Paid voiceover is out of scope for now.
+
+**Files changed:** app/app/api/video/route.ts (new), app/scripts/make-video.mjs (new), app/lib/videoJob.ts (new), app/lib/draftParser.ts, app/lib/config.ts, app/components/VideoStudio.tsx (new), app/components/TopPicks.tsx, app/test/videoJob.test.ts (new), app/test/loopit-video-job-lib.test.ts, app/test/loopit-video-route.test.ts, app/test/loopit-make-video-script.test.ts, ROADMAP.md
+
 ## feat(linkedin): a top-10 board, approval-only scheduling and posts that never stay half done (2026-12-06)
 
 **Problem:** Posting stopped for almost a month. LinkedIn's own scheduler cannot post on the company page and then repost from the author's profile, so every post was a manual session; the drafts list had grown to 60 runs with the strong options buried; and real runs failed in ways that left a post half published: a page that never finished loading, a Repost button that no longer opens its menu on a mouse click, an identity picker that does not open on a video post under a minute old, a member activity page with no `data-urn` any more, and a visible browser window the author kept working over.

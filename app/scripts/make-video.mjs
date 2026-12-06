@@ -1,0 +1,266 @@
+#!/usr/bin/env node
+/**
+ * make-video.mjs - make ONE marketing-quality video for a draft option, headless.
+ *
+ * Usage (from the repo, normally spawned by POST /api/video {action: "make"}):
+ *   node app/scripts/make-video.mjs --draft <id> --option <n>
+ *
+ * Runs a Claude Code session (engine.claudeBin, the local subscription login, never an API key) in
+ * the marketing-studio checkout (video.studioDir) with the post, the brief agreed in the video chat
+ * (<draftsDir>/.videos/<draft>-o<n>.brief.json, when there is one) and one job: render a 4:5 MP4 to
+ * a path this script names. Progress and the outcome go to <draft>-o<n>.job.json, which the
+ * dashboard polls. On success the MP4 becomes <draft>-o<n>.mp4, the option gets its `_Video:_` line,
+ * and a queued or failed LinkedIn item for that option gets it as candidate 5. Nothing is posted.
+ *
+ * Exit codes: 0 done · 1 failed (job.json says why) · 2 bad arguments · 3 another video job holds the lock.
+ */
+import { spawn, spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const STALE_MS = 15 * 60 * 1000;
+const RUN_TIMEOUT_MS = 40 * 60 * 1000;
+const DRAFT_ID_RE = /^\d{4}-\d{2}-\d{2}(_(\d{6}|(?=.{1,40}$)(?=.*[a-z])[a-z0-9]+(-[a-z0-9]+)*))?$/;
+
+const expandTilde = (p) => (p === '~' ? homedir() : p.startsWith('~/') ? join(homedir(), p.slice(2)) : p);
+const log = (...m) => console.log(new Date().toISOString(), ...m);
+function loadConfig() {
+  const file = process.env.SHIPPOST_CONFIG ? expandTilde(process.env.SHIPPOST_CONFIG) : join(ROOT, 'config.json');
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+const args = process.argv.slice(2);
+const flag = (name) => {
+  const i = args.indexOf(name);
+  return i >= 0 && i + 1 < args.length ? args[i + 1] : null;
+};
+const draft = flag('--draft') ?? '';
+const option = Number(flag('--option'));
+if (!DRAFT_ID_RE.test(draft) || !Number.isInteger(option) || option < 1) {
+  console.error('usage: make-video.mjs --draft <id> --option <n>');
+  process.exit(2);
+}
+
+const cfg = loadConfig();
+const DRAFTS = expandTilde(cfg.output?.draftsDir ?? '~/Downloads/shippost-drafts');
+const VIDEOS = join(DRAFTS, '.videos');
+const base = join(VIDEOS, `${draft}-o${option}`);
+const JOB = `${base}.job.json`;
+const RENDER = `${base}.render.mp4`;
+const FINAL = `${base}.mp4`;
+const DRAFT_FILE = join(DRAFTS, `${draft}.md`);
+const writeAtomic = (file, text) => {
+  writeFileSync(file + '.tmp', text);
+  renameSync(file + '.tmp', file);
+};
+
+// One video job at a time (one render saturates the machine). Same lock shape as linkedin-post.mjs.
+const LOCK = join(VIDEOS, '.lock');
+let beat;
+function lock() {
+  mkdirSync(VIDEOS, { recursive: true });
+  try {
+    if (Date.now() - statSync(LOCK).mtimeMs > STALE_MS) unlinkSync(LOCK);
+  } catch {
+    /* no lock */
+  }
+  try {
+    writeFileSync(LOCK, String(process.pid), { flag: 'wx' });
+    beat = setInterval(() => {
+      try {
+        utimesSync(LOCK, new Date(), new Date());
+      } catch {
+        /* gone */
+      }
+    }, 60_000);
+    beat.unref();
+    return true;
+  } catch {
+    return false;
+  }
+}
+function unlock() {
+  clearInterval(beat);
+  try {
+    if (readFileSync(LOCK, 'utf8') === String(process.pid)) unlinkSync(LOCK);
+  } catch {
+    /* already gone */
+  }
+}
+
+let job = { draft, option, state: 'running', phase: 'starting', startedAt: Date.now() };
+function saveJob(patch) {
+  job = { ...job, ...patch, updatedAt: Date.now() };
+  writeAtomic(JOB, JSON.stringify(job, null, 2));
+}
+
+function notify(title, message) {
+  const r = spawnSync('terminal-notifier', ['-title', 'shippost', '-subtitle', title, '-message', message, '-group', 'shippost-video'], { stdio: 'ignore' });
+  if (r.status === 0) return;
+  const q = (s) => JSON.stringify(String(s));
+  spawnSync('osascript', ['-e', `display notification ${q(message)} with title "shippost" subtitle ${q(title)}`], { stdio: 'ignore' });
+}
+
+function jobPrompt(opt, brief) {
+  const v = cfg.video ?? {};
+  return [
+    `Make ONE marketing-quality video for this LinkedIn post, with this repo's /marketing pipeline (marketing-studio skills, the Remotion studio, the "${v.brandId || 'default'}" brand kit). Real /marketing quality: designed scenes, product screens, kinetic type, pacing and music, not basic motion design.`,
+    `POST TOPIC: ${opt.topic}\n\nPOST:\n${opt.companyPost}`,
+    opt.visual ? `SUGGESTED VISUALS:\n${opt.visual}` : '',
+    brief ? `AGREED BRIEF (follow it):\n${JSON.stringify(brief, null, 2)}` : 'No brief was agreed: pick the strongest concept yourself.',
+    `Hard requirements:
+- Output exactly one MP4, 1080x1350 (4:5), 20 to 60 s, hook in the first 2.5 s, CTA "${v.cta || ''}" on the end card.
+- Write the final file to this exact absolute path: ${RENDER}
+- Headless: never open a window, a browser, a preview server UI or Remotion Studio. Render from the CLI.
+- No paid APIs (no ElevenLabs or other paid voice, no paid image or video generation): music and on-screen text only.
+- Never post or upload anything anywhere. Never commit or push.
+- Work only inside this repo and the output path above.`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+function probe(file) {
+  const r = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file], { encoding: 'utf8' });
+  if (r.error) return statSync(file).size > 0 ? null : 'the render is empty'; // no ffprobe: trust a non-empty file
+  const [w, h] = String(r.stdout).trim().split(',').map(Number);
+  return w > 0 && h > 0 ? null : `the render is not a playable video (${(r.stderr || '').trim().split('\n')[0] || 'no video stream'})`;
+}
+
+// Mirror of lib/linkedinQueue.ts attachVideo for the option's queued or failed item: candidate 5.
+function attachToQueue(video) {
+  const qdir = join(DRAFTS, '.linkedin');
+  let names = [];
+  try {
+    names = readdirSync(qdir).filter((n) => /^[\w-]+\.json$/.test(n));
+  } catch {
+    return;
+  }
+  for (const n of names) {
+    try {
+      const item = JSON.parse(readFileSync(join(qdir, n), 'utf8'));
+      if (item.draft !== draft || item.option !== option || !['queued', 'failed'].includes(item.status)) continue;
+      const vdir = join(DRAFTS, '.visuals');
+      mkdirSync(vdir, { recursive: true });
+      const tmp = join(vdir, `${item.id}-v5.tmp.mp4`);
+      copyFileSync(video, tmp);
+      renameSync(tmp, join(vdir, `${item.id}-v5.mp4`));
+      writeAtomic(join(qdir, n), JSON.stringify({ ...item, attachVideo: video }, null, 2));
+      log(`attached to queue item ${item.id}`);
+    } catch (e) {
+      log(`queue item ${n} not updated: ${e.message}`);
+    }
+  }
+}
+
+function runClaude(prompt) {
+  const env = { ...process.env };
+  delete env.ANTHROPIC_API_KEY; // the subscription login, never a metered key
+  const argv = ['-p', prompt, ...(cfg.engine?.model ? ['--model', cfg.engine.model] : []), '--permission-mode', 'acceptEdits', '--permission-prompts', 'none', '--allowedTools', 'Bash Read Write Edit Glob Grep', '--output-format', 'stream-json', '--verbose'];
+  return new Promise((res) => {
+    let child;
+    try {
+      child = spawn(expandTilde(cfg.engine.claudeBin), argv, { cwd: expandTilde(cfg.video.studioDir), env, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e) {
+      return res({ code: null, error: String(e.message) });
+    }
+    let buf = '';
+    let stderr = '';
+    let lastWrite = 0;
+    let result = '';
+    const timer = setTimeout(() => {
+      log('timed out, stopping claude');
+      child.kill('SIGTERM');
+    }, RUN_TIMEOUT_MS);
+    child.stdout.on('data', (d) => {
+      buf += d;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        let ev;
+        try {
+          ev = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (ev.type === 'result') result = String(ev.result ?? '');
+        const text = ev.type === 'assistant' ? (ev.message?.content ?? []).filter((c) => c.type === 'text').map((c) => c.text).join(' ') : '';
+        if (text && Date.now() - lastWrite > 5000) {
+          lastWrite = Date.now();
+          saveJob({ phase: text.trim().split('\n').pop().slice(0, 160) });
+        }
+      }
+    });
+    child.stderr.on('data', (d) => {
+      if (stderr.length < 4000) stderr += d;
+    });
+    let done = false;
+    const end = (r) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      res(r);
+    };
+    child.on('error', (e) => end({ code: null, error: String(e.message) }));
+    child.on('close', (code, signal) => end({ code, signal, stderr, result }));
+  });
+}
+
+async function main() {
+  if (!lock()) {
+    console.error('another video job is running');
+    process.exit(3); // the running job owns job.json: leave it alone
+  }
+  const fail = (error) => {
+    saveJob({ state: 'failed', error, finishedAt: Date.now() });
+    rmSync(RENDER, { force: true });
+    log(`failed: ${error}`);
+    notify('Video failed', error.slice(0, 180));
+    return 1;
+  };
+  try {
+    saveJob({ state: 'running', phase: 'starting', error: undefined });
+    if (!cfg.video?.studioDir || !cfg.engine?.claudeBin) return fail('set video.studioDir and engine.claudeBin in config.json');
+    const { parseDraft, setVideoLine } = await import('../lib/draftParser.ts');
+    const opt = parseDraft(readFileSync(DRAFT_FILE, 'utf8')).options.find((o) => o.n === option);
+    if (!opt) return fail(`no option ${option} in draft ${draft}`);
+    let brief = null;
+    try {
+      brief = JSON.parse(readFileSync(`${base}.brief.json`, 'utf8'));
+    } catch {
+      /* no chat brief: claude picks the concept */
+    }
+    rmSync(RENDER, { force: true });
+    saveJob({ phase: 'Claude is building the video in marketing-studio' });
+    const r = await runClaude(jobPrompt(opt, brief));
+    log(`claude exited ${r.code ?? r.signal ?? r.error}`);
+    if (!existsSync(RENDER)) {
+      const why = r.error || (r.signal ? `stopped (${r.signal}, 40 min limit)` : (r.result || r.stderr || '').trim().split('\n').pop() || `exit ${r.code}`);
+      return fail(`no video was rendered: ${why.slice(0, 400)}`);
+    }
+    const bad = probe(RENDER);
+    if (bad) return fail(bad);
+    renameSync(RENDER, FINAL);
+    // Re-read: the author may have edited the draft during the 15 minutes.
+    writeAtomic(DRAFT_FILE, setVideoLine(readFileSync(DRAFT_FILE, 'utf8'), option, FINAL));
+    attachToQueue(FINAL);
+    saveJob({ state: 'done', phase: 'done', video: FINAL, finishedAt: Date.now() });
+    log(`done: ${FINAL}`);
+    notify('Video ready', `${opt.topic}: open the board to watch it`);
+    return 0;
+  } catch (e) {
+    return fail(String(e?.message ?? e));
+  } finally {
+    unlock();
+  }
+}
+
+main().then((code) => process.exit(code));

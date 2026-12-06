@@ -6,6 +6,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import type { DraftOption } from "@/lib/draftParser";
 import { PillarTag, ScoreBadge } from "./badges";
 import LinkedInPreview from "./LinkedInPreview";
+import VideoStudio from "./VideoStudio";
 
 // ponytail: the "top list" is one curated draft (its options in rank order); the board shows its
 // first `limit` options not posted yet, so a published post drops off and the bench slides in.
@@ -212,6 +213,8 @@ export default function TopPicks({
                 {/* key remounts the preview so the "see more" fold resets per post */}
                 <LinkedInPreview key={active.n} companyPost={active.companyPost} brandName={brandName} hasLogo={hasLogo} {...media} />
               </div>
+
+              <VideoStudio key={`v${active.n}`} date={date} option={active.n} hasVideo={Boolean(active.video)} />
 
               {active.repostCaption && (
                 <Section label="Your repost">{active.repostCaption}</Section>
