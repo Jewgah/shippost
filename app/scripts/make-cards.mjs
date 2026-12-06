@@ -32,9 +32,14 @@ const SOURCES = {
   hakolkal: { copy: () => join(drafts, '.visuals', '2026-10-13_113122-o5-5cf027-card-post.gif') },
   snapstems: { input: () => join(studio, 'out', 'snapstems', 'og.gif'), start: 0, dur: 6, width: 600 },
   hostaluego: { input: () => join(studio, 'out', 'hostaluego', 'og.gif'), start: 0, dur: 6, width: 600 },
-  // The finished clip: captions + b-roll (21-26 s of the 28.6 s ad, picked from stills).
-  brollwise: { input: () => join(studio, 'out', 'brollwise', 'ad-en-20261111-0132.mp4'), start: 21, dur: 5, width: 480 },
-  infinify: { record: () => urlOf('infinify'), dur: 6, width: 600 },
+  // Brand cards in the same AnimatedOG style as the two above (Jordan, 2026-12-06: the ad slice and
+  // the page recording were the wrong look). Rendered with `npx remotion render AnimatedOG` in each
+  // studio (`--codec=gif --every-nth-frame=2`, heroImage/loopSequence null, loopFrames 1); Infinify's
+  // brand lives in the sibling marketing-studio-infinify checkout. Props used:
+  //   brollwise: tagline "Talk to the camera. Get a finished clip.", cta "12 free credits to start"
+  //   infinify:  tagline "Find the hours your team loses to manual work.", cta "Book the AI diagnostic"
+  brollwise: { input: () => join(studio, 'out', 'brollwise', 'og.gif'), start: 0, dur: 6, width: 600 },
+  infinify: { input: () => join(studio, '..', 'marketing-studio-infinify', 'out', 'infinify', 'og.gif'), start: 0, dur: 6, width: 600 },
 };
 
 function ffmpegGif(input, out, { start = 0, dur = 6, width = 600, colors = 128, fps = 10 }) {
