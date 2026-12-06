@@ -65,6 +65,11 @@ describe("cleanChatReply", () => {
     expect(extractBrief(out)).toEqual({ concept: "B" });
     expect(cleanChatReply(`${body}\n\n## À toi\n1. x\n\n_Handled directly, no agents dispatched._`)).toBe(body);
     expect(cleanChatReply(body)).toBe(body);
+    // Seen live: the dispatch line in the middle, right above the brief fence.
+    const mid = 'Going with the hybrid.\n\n_Handled directly, no agents dispatched._\n\n```brief\n{"concept":"hybrid"}\n```';
+    const midOut = cleanChatReply(mid);
+    expect(midOut).toBe('Going with the hybrid.\n\n```brief\n{"concept":"hybrid"}\n```');
+    expect(extractBrief(midOut)).toEqual({ concept: "hybrid" });
     expect(cleanChatReply("Your move matters here: pick a hook.")).toBe("Your move matters here: pick a hook.");
   });
 });

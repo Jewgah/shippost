@@ -30,10 +30,12 @@ export function extractBrief(reply: string): object | null {
 // some ask for terminal-only endings. The panel drops those and the dash/arrow glyphs it bans.
 const TAIL_SECTION_RE = /(^|\n)[ \t]*(?:#{1,6}[ \t]*)?\*{0,2}(?:Your move|\u00c0 toi)\*{0,2}[ \t]*:?[ \t]*(?:\n[\s\S]*)?$/i;
 const TAIL_DISPATCH_RE = /(^|\n)[ \t]*_Handled directly[^\n]*dispatched\._[ \t]*$/i;
+// The same line anywhere else (seen just above the brief fence), with the blank lines after it.
+const DISPATCH_LINE_RE = /^[ \t]*_Handled directly[^\n]*dispatched\._[ \t]*\r?\n(?:[ \t]*\r?\n)*/gim;
 
-/** A chat reply as the panel shows it: no trailing "Your move"/"À toi" section, no trailing dispatch line, no em/en dash or arrow. */
+/** A chat reply as the panel shows it: no trailing "Your move"/"À toi" section, no dispatch line, no em/en dash or arrow. */
 export function cleanChatReply(reply: string): string {
-  let s = reply ?? "";
+  let s = (reply ?? "").replace(DISPATCH_LINE_RE, "");
   for (let prev = ""; prev !== s; ) {
     prev = s;
     s = s.replace(TAIL_SECTION_RE, "").replace(TAIL_DISPATCH_RE, "").replace(/\n[ \t]*-{3,}[ \t]*$/, "").trimEnd();
