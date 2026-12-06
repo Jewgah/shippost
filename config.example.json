@@ -66,6 +66,10 @@
     "launchdLabel": "com.example.shippost"
   },
 
+  "commentCards": [
+    { "id": "my-app", "name": "My App", "url": "https://example.com", "text": "Try it yourself: https://example.com" }
+  ],
+
   "app": {
     "port": 3030,
     "theme": "neutral",

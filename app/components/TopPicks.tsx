@@ -7,6 +7,7 @@ import type { DraftOption } from "@/lib/draftParser";
 import { PillarTag, ScoreBadge } from "./badges";
 import LinkedInPreview from "./LinkedInPreview";
 import VideoStudio from "./VideoStudio";
+import CommentCards, { type CardSlot, type CardTile } from "./CommentCards";
 
 // ponytail: the "top list" is one curated draft (its options in rank order); the board shows its
 // first `limit` options not posted yet, so a published post drops off and the bench slides in.
@@ -19,6 +20,8 @@ export default function TopPicks({
   brandName,
   hasLogo,
   companyUrl,
+  cards = [],
+  defaults = {},
   pick,
   limit = 10,
 }: {
@@ -26,11 +29,15 @@ export default function TopPicks({
   options: DraftOption[];
   posted: number[];
   /** This list's queue items (queued, posting or failed), one per option at most. */
-  queue: { id: string; option: number; status: string; approved: boolean }[];
+  queue: { id: string; option: number; status: string; approved: boolean; pageCard?: string | null; authorCard?: string | null }[];
   rendered: number[];
   brandName: string;
   hasLogo: boolean;
   companyUrl: string;
+  /** The comment cards with a GIF (lib/commentCards.ts listCards). */
+  cards?: CardTile[];
+  /** Per option: the cards it starts with (defaultCards). */
+  defaults?: Record<number, Record<CardSlot, string>>;
   /** Option to open on (a notification links to /?pick=N). */
   pick?: number;
   limit?: number;
@@ -45,6 +52,8 @@ export default function TopPicks({
   const [sel, setSel] = useState(() => Math.max(0, shown.findIndex((o) => o.n === pick)));
   const active = shown[Math.min(sel, shown.length - 1)];
   const listRef = useRef<HTMLUListElement>(null);
+  // Cards picked on this page, per option, until the item exists to hold them.
+  const [picks, setPicks] = useState<Record<number, Partial<Record<CardSlot, string>>>>({});
 
   const move = useCallback((d: number) => setSel((s) => Math.max(0, Math.min(shown.length - 1, s + d))), [shown.length]);
 
@@ -76,6 +85,14 @@ export default function TopPicks({
   }
 
   const item = queue.find((q) => q.option === active.n);
+  const fallback = defaults[active.n] ?? { page: "hakolkal", author: "hakolkal" };
+  const chosen: Record<CardSlot, string> = {
+    page: picks[active.n]?.page ?? item?.pageCard ?? fallback.page,
+    author: picks[active.n]?.author ?? item?.authorCard ?? fallback.author,
+  };
+  const known = (id: string) => cards.some((c) => c.id === id);
+  // Only ids the board offers are sent: the API refuses anything outside the catalog.
+  const cardBody = () => ({ ...(known(chosen.page) ? { page: chosen.page } : {}), ...(known(chosen.author) ? { author: chosen.author } : {}) });
   const api = async (body: Record<string, unknown>) => {
     const r = await fetch("/api/linkedin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
@@ -85,11 +102,13 @@ export default function TopPicks({
   // Company post + your repost, the same fields the auto-poster uses.
   const ensureItem = async (): Promise<string> => {
     if (item) {
+      // An item queued before the cards existed gets the ones shown here, never silently the clip's.
+      if (!item.pageCard || !item.authorCard) await api({ action: "cards", id: item.id, ...cardBody() });
       if (!item.approved) await api({ action: "approve", id: item.id });
       return item.id;
     }
     const pageComment = companyUrl ? `More of what we build: ${companyUrl}` : "";
-    const j = await api({ date, option: active.n, mode: "company", text: active.companyPost, repost: active.repostCaption, comment: active.firstComment, pageComment, approved: true });
+    const j = await api({ date, option: active.n, mode: "company", text: active.companyPost, repost: active.repostCaption, comment: active.firstComment, pageComment, approved: true, ...cardBody() });
     return j.item.id;
   };
   const act = async (kind: "approve" | "unapprove" | "post") => {
@@ -109,6 +128,19 @@ export default function TopPicks({
       setMsg((e as Error).message);
     } finally {
       setBusy(null);
+    }
+  };
+
+  const pickCard = async (slot: CardSlot, id: string) => {
+    const n = active.n;
+    setPicks((p) => ({ ...p, [n]: { ...p[n], [slot]: id } }));
+    if (!item) return; // held, sent with Approve / Post now
+    setMsg(null);
+    try {
+      await api({ action: "cards", id: item.id, [slot]: id });
+      router.refresh();
+    } catch (e) {
+      setMsg((e as Error).message);
     }
   };
 
@@ -221,7 +253,11 @@ export default function TopPicks({
                   {active.repostCaption && (
                     <Section label="Your repost">{active.repostCaption}</Section>
                   )}
-                  {active.firstComment && <Section label="First comment">{active.firstComment}</Section>}
+                  {cards.length > 0 ? (
+                    <CommentCards cards={cards} value={chosen} onPick={pickCard} disabled={item?.status === "posting"} />
+                  ) : (
+                    active.firstComment && <Section label="First comment">{active.firstComment}</Section>
+                  )}
                   {active.why && <Section label="Why it works">{active.why.replace(/^_?Why it works:_?\s*/i, "")}</Section>}
                 </div>
               </div>

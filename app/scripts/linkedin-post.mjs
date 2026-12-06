@@ -5,6 +5,7 @@
  * Usage (from app/):
  *   npm run linkedin -- --login                  one-time: log in to LinkedIn in the window that opens
  *   npm run linkedin -- --job <id> [--dry-run]   post one queued item now
+ *   npm run linkedin -- --comment-test <urn> <gif>   type a comment + attach the GIF on a post, NEVER send it
  *
  * Nothing is scheduled. POST /api/linkedin {action: "trigger"} (the "Trigger next post" button in the
  * queue dropdown in the top bar) spawns this for the oldest queued item, after setting its chosen image as `asset`.
@@ -438,6 +439,61 @@ async function actAs(page, name) {
 }
 
 /**
+ * Attach `image` to the comment form `form`. The form's own file input first (no chooser event
+ * needed: all 3 comments of 2026-12-06 timed out waiting for one); the "Share photo" click and its
+ * chooser stay as the fallback. Resolves once the preview shows (ASSUMED shape: an <img> with a
+ * blob: src until sent), throws when neither path attaches anything.
+ */
+async function attachCard(page, form, image) {
+  if (!existsSync(image)) throw new Error(`no such card file: ${image}`);
+  const input = form.locator('input[type="file"]').first();
+  if ((await input.count()) > 0) {
+    await input.setInputFiles(image);
+  } else {
+    const chooser = page.waitForEvent('filechooser', { timeout: 10_000 });
+    await form.locator('button[aria-label="Share photo"]').first().click();
+    // The click may only render the input (LinkedIn has moved the upload behind it before).
+    const viaInput = form.locator('input[type="file"]').first().waitFor({ state: 'attached', timeout: 10_000 }).then(() => 'input');
+    const how = await Promise.race([chooser.then((c) => c), viaInput]);
+    if (how === 'input') await form.locator('input[type="file"]').first().setInputFiles(image);
+    else await how.setFiles(image);
+    chooser.catch(() => {});
+  }
+  if (!(await form.locator('img[src^="blob:"]').first().waitFor({ timeout: 15_000 }).then(() => true, () => false)))
+    throw new Error('the file was handed over but no preview showed in the comment form');
+}
+
+/**
+ * `--comment-test <urn> <gif>` (Jordan approved one run, 2026-12-06): opens the post headless as the
+ * member, types a test line, attaches the GIF, screenshots `comment-test.png` and leaves. It NEVER
+ * clicks Comment and never opens the identity picker (saving an identity is a real change). On a
+ * failed attach it also saves the form's HTML and its file-input count, to see what LinkedIn changed.
+ */
+async function commentTest(page, urn, image) {
+  await gotoSafe(page, `https://www.linkedin.com/feed/update/${urn}/`);
+  await dismissPopups(page);
+  if (loggedOut(page.url())) throw new Error(`logged out (${page.url()}): run --login first`);
+  const box = page.getByRole('textbox', { name: /text editor for creating comment/i }).first();
+  await box.waitFor({ timeout: 20_000 });
+  await box.click();
+  await page.keyboard.type('comment-test (never sent)');
+  const form = box.locator('xpath=ancestor::*[.//button[@aria-label="Share photo"]][1]');
+  const shot = join(JOBS_DIR, 'comment-test.png');
+  try {
+    await attachCard(page, form, image);
+    await page.waitForTimeout(1_500);
+    await page.screenshot({ path: shot });
+    log(`comment test: card attached (${basename(image)}), NOT sent; screenshot ${shot}`);
+  } catch (e) {
+    await page.screenshot({ path: shot }).catch(() => {});
+    const html = await form.evaluate((el) => el.outerHTML).catch(() => '(form not found)');
+    writeFileSync(join(JOBS_DIR, 'comment-test.form.html'), html);
+    const inputs = await page.locator('input[type="file"]').count().catch(() => -1);
+    throw new Error(`comment test: card not attached (${(e && e.message) || e}); file inputs on the page: ${inputs}; form saved to comment-test.form.html`);
+  }
+}
+
+/**
  * Comment on the post `urn`, as the page `asPage` (its display name) or as the member (null).
  * Measured: the box is the textbox "Text editor for creating comment"; once it holds text, its
  * submit is a "Comment" button next to "Share photo". Enter would submit, so new lines are Shift+Enter.
@@ -457,10 +513,7 @@ async function commentOn(page, urn, text, asPage, label, image = null) {
     // attached thumbnail: an <img> with a blob: src until it is sent).
     if (image && !dryRun) {
       try {
-        const chooser = page.waitForEvent('filechooser', { timeout: 10_000 });
-        await form.locator('button[aria-label="Share photo"]').first().click();
-        await (await chooser).setFiles(image);
-        await form.locator('img[src^="blob:"]').first().waitFor({ timeout: 15_000 }).catch(() => page.waitForTimeout(4_000));
+        await attachCard(page, form, image);
         log(`comment on ${urn}: card attached (${basename(image)})`);
       } catch (e) {
         log(`comment on ${urn}: card not attached (${(e && e.message) || e}), sending the text alone`);
@@ -796,6 +849,31 @@ async function main() {
       log(`login not finished: ${(e && e.message) || e}`);
       process.exitCode = 1;
     } finally {
+      await ctx.close();
+      unlock();
+    }
+    return;
+  }
+
+  if (args.includes('--comment-test')) {
+    const i = args.indexOf('--comment-test');
+    const [urn, gif] = [args[i + 1], args[i + 2]];
+    if (!/^urn:li:(activity|ugcPost|share):\d+$/.test(urn ?? '') || !gif || !existsSync(gif)) {
+      console.error('usage: linkedin-post.mjs --comment-test <urn:li:activity:N> <absolute gif path>');
+      return process.exit(1);
+    }
+    if (!lock()) {
+      log('another LinkedIn run is in progress');
+      return process.exit(3);
+    }
+    const ctx = await openBrowser();
+    try {
+      await commentTest(ctx.pages()[0] ?? (await ctx.newPage()), urn, gif);
+    } catch (e) {
+      log(String((e && e.message) || e));
+      process.exitCode = 1;
+    } finally {
+      // Closing the browser drops the typed text: nothing was sent.
       await ctx.close();
       unlock();
     }

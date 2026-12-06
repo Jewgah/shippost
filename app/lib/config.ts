@@ -17,6 +17,8 @@ export interface ShippostConfig {
   /** The marketing-studio checkout the video job runs in (empty when not set up). */
   video: { studioDir: string; brandId: string; cta: string };
   engine: { claudeBin: string; model: string };
+  /** The comment cards the board offers (app GIF + link). Card `id`'s GIF is `<draftsDir>/.cards/<id>.gif`. */
+  commentCards: CommentCard[];
   // resolved absolute paths (convenience)
   resolved: {
     draftsDir: string;
@@ -28,6 +30,29 @@ export interface ShippostConfig {
     logoPath: string;
     repoRoot: string;
   };
+}
+
+export interface CommentCard {
+  id: string;
+  name: string;
+  url: string;
+  /** The comment line posted with the card. */
+  text: string;
+}
+
+export const isCardId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9-]{1,60}$/.test(id);
+
+/** Only well-formed entries (id shape, string fields), first one wins on a repeated id. */
+function parseCards(raw: unknown): CommentCard[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CommentCard[] = [];
+  for (const c of raw) {
+    if (!c || typeof c !== "object") continue;
+    const { id, name, url, text } = c as Record<string, unknown>;
+    if (!isCardId(id) || typeof url !== "string" || typeof text !== "string" || out.some((o) => o.id === id)) continue;
+    out.push({ id, name: typeof name === "string" && name ? name : id, url, text });
+  }
+  return out;
 }
 
 let cached: ShippostConfig | null = null;
@@ -92,6 +117,7 @@ export function loadConfig(): ShippostConfig {
     app,
     video,
     engine,
+    commentCards: parseCards(raw.commentCards),
     resolved: {
       draftsDir,
       recentPostsPath: path.join(draftsDir, output.recentPostsFile),

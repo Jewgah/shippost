@@ -32,3 +32,5 @@ next-env.d.ts
 *.log
 .idea/
 .vscode/
+loop-tasks*.md
+.loopit/

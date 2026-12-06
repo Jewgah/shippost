@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(linkedin): pick each first comment from app cards, and the comment GIF uploads again (2026-12-06)
+
+**Problem:** The two first comments were fixed text, and their GIF was whatever the clip cut produced, so a post could not point at the app it was about with that app's own visual. Worse, the GIF never reached LinkedIn any more: all 3 comments of the 2026-12-06 runs logged `card not attached` (timed out waiting for a file chooser), and the last success was 2026-10-23.
+
+**Solution:** A card catalog in config `commentCards` (`{id, name, url, text}`, ids `^[a-z0-9-]+$`, parsed by `loadConfig`); card `id`'s GIF is `<draftsDir>/.cards/<id>.gif`, built by `app/scripts/make-cards.mjs` (ffmpeg palette pass, 10 fps, at most 6 s, under 3 MB; a page with no media is recorded in headless Chromium). `lib/commentCards.ts` holds the catalog helpers and `defaultCards(option, mode)`: the page's comment starts on `hakolkal`, the author's on the app whose host the post links (text, page version or section C, bare or with a path), else `hakolkal`. `POST /api/linkedin {action: "cards", id, page?, author?}` writes `pageCard` / `authorCard` (catalog GIF paths) and the card's line into `pageComment` / `comment`, refuses an id outside the catalog (400) and an item that is posting (409); `addToQueue` takes the same `page` / `author` ids. At trigger time a picked card wins and the clip-cut card is the per-slot fallback (company: `postCard = pageCard ?? clip post card`, `repostCard = authorCard ?? clip repost card`; personal: `postCard = authorCard ?? clip repost card`). Switching an item's mode keeps a picked card's line. The board shows two rows of card tiles ("Page comment", "Your comment") with the line each will post; a click saves at once when the item exists, else it rides along with Approve or Post now. `/api/asset?which=appcard&card=<id>` serves a card's GIF. The poster attaches through the comment form's own file input first (the "Share photo" chooser is the fallback), and `--comment-test <urn> <gif>` types a line and attaches a GIF on a post without ever sending it. Verified live on 2026-12-06: one headless `--comment-test` on an already-published post showed the 2.9 MB Brollwise GIF attached in the comment box, nothing sent.
+
+**Files changed:** app/lib/config.ts, app/lib/commentCards.ts (new), app/lib/linkedinQueue.ts, app/app/api/linkedin/route.ts, app/app/api/asset/route.ts, app/app/page.tsx, app/components/CommentCards.tsx (new), app/components/TopPicks.tsx, app/scripts/linkedin-post.mjs, app/scripts/make-cards.mjs (new), app/test/commentCards.test.ts (new), config.example.json, .gitignore, ROADMAP.md
+
 ## feat(engine): every draft must teach the reader something usable (2026-12-06)
 
 **Problem:** Drafts could rank high on hook and voice and still leave the reader with nothing to use: product announcements and stories that end on a moral.

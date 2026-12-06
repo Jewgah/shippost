@@ -5,6 +5,7 @@ import { loadConfig } from "@/lib/config";
 import { isDraftId } from "@/lib/draftId";
 import { readDraft } from "@/lib/drafts";
 import { effectiveLogoPath, uploadedAvatarPath } from "@/lib/settings";
+import { cardGif } from "@/lib/commentCards";
 import { cardPath, isQueueId, variantImagePath } from "@/lib/linkedinQueue";
 
 export const runtime = "nodejs";
@@ -53,6 +54,10 @@ export async function GET(req: Request) {
     const kind = params.get("kind");
     if (!isQueueId(id) || (kind !== "post" && kind !== "repost")) return NextResponse.json({ error: "invalid queue id or card" }, { status: 400 });
     file = cardPath(id, kind);
+  } else if (which === "appcard") {
+    // A catalog comment card's GIF: the path comes from the catalog, the id only selects an entry.
+    file = cardGif(params.get("card"));
+    if (!file) return NextResponse.json({ error: "unknown card" }, { status: 400 });
   } else if (which === "queue") {
     // A queued post's candidate: built from a validated queue id and an integer 1-3 (images), 4 (the clip) or 5 (your video).
     // `&channel=x` reads the X queue's candidates (x/.visuals); anything else is LinkedIn's.

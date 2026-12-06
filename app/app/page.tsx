@@ -6,6 +6,7 @@ import DraftList from "@/components/DraftList";
 import GeneratePanel from "@/components/GeneratePanel";
 import CadenceBar from "@/components/CadenceBar";
 import TopPicks from "@/components/TopPicks";
+import { cardByGif, defaultCards, listCards } from "@/lib/commentCards";
 
 export const dynamic = "force-dynamic";
 
@@ -37,11 +38,20 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
           posted={top.postedOptions}
           queue={listQueue()
             .filter((q) => q.draft === top.date && q.status !== "posted")
-            .map((q) => ({ id: q.id, option: q.option, status: q.status, approved: Boolean(q.approved) }))}
+            .map((q) => ({
+              id: q.id,
+              option: q.option,
+              status: q.status,
+              approved: Boolean(q.approved),
+              pageCard: cardByGif(q.pageCard)?.id ?? null,
+              authorCard: cardByGif(q.authorCard)?.id ?? null,
+            }))}
           rendered={renderedVisualOptions(top.date)}
           brandName={status.brandName}
           hasLogo={status.hasLogo}
           companyUrl={status.commentLinks.companyUrl ?? ""}
+          cards={listCards().map(({ id, name, host, text }) => ({ id, name, host, text }))}
+          defaults={Object.fromEntries(topDraft.options.map((o) => [o.n, defaultCards(o, "company")]))}
           pick={pick ? Number(pick) : undefined}
         />
       )}

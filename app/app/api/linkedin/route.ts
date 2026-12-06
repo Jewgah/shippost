@@ -7,6 +7,7 @@ import { blockCrossSite } from "@/lib/guard";
 import { isDraftId } from "@/lib/draftId";
 import { parseDraft } from "@/lib/draftParser";
 import { defaultComment, defaultPageComment } from "@/lib/firstComment";
+import { cardByGif, cardGif, findCard } from "@/lib/commentCards";
 import { recordPick } from "@/lib/voice";
 import { STALE_MS } from "@/lib/runLock";
 import { comfyBaseUrl } from "@/lib/comfy";
@@ -35,6 +36,7 @@ export const dynamic = "force-dynamic";
 // The manual LinkedIn post queue (see lib/linkedinQueue.ts). Nothing here is scheduled:
 //  - POST {date, option, mode, text, repost} adds an item and starts its 3 image renders;
 //  - POST {action: "trigger", id, image} posts the NEXT item, and only that one;
+//  - POST {action: "cards", id, page?, author?} picks the comment cards (lib/commentCards.ts);
 //  - GET lists the queue, and records a pick for every item that has been posted since.
 
 const validOption = (n: number) => Number.isInteger(n) && n >= 1 && n <= 20;
@@ -95,6 +97,7 @@ export async function POST(req: Request) {
   if (b.action === "requeue") return requeue(b);
   if (b.action === "followups") return followups(b);
   if (b.action === "approve") return approve(b);
+  if (b.action === "cards") return pickCards(b);
   return b.action === "trigger" ? trigger(b) : addToQueue(b);
 }
 
@@ -123,6 +126,8 @@ async function addToQueue(b: Record<string, unknown>) {
   if (!text || text.length > 3000) return bad("post text must be 1-3000 characters");
   if (repost.length > 3000) return bad("repost caption is over 3000 characters");
   if (comment.length > 1250 || pageComment.length > 1250) return bad("a first comment is over 1250 characters (LinkedIn's comment limit)");
+  const picked = pickedCards(b);
+  if ("error" in picked) return bad(picked.error);
 
   const c = loadConfig();
   if (mode === "company" && !c.brand.linkedinPageUrl)
@@ -156,6 +161,7 @@ async function addToQueue(b: Record<string, unknown>) {
     comment,
     pageComment: mode === "company" ? pageComment : "",
     status: "queued",
+    ...picked.fields,
     ...(b.approved === true ? { approved: true } : {}),
     createdAt: new Date().toISOString(),
     ...(opt.video ? { attachVideo: opt.video } : {}),
@@ -205,12 +211,15 @@ function switchMode(b: Record<string, unknown>) {
   const opt = parseDraft(md).options.find((o) => o.n === item.option);
   if (!opt) return bad("that option is no longer in the draft", 404);
   const links = { siteUrl: c.brand.siteUrl, landingUrl: c.brand.landingUrl, companyUrl: c.brand.companyUrl };
+  // A picked card keeps its own line, so its GIF never goes out under another app's link.
+  const pageText = cardByGif(item.pageCard)?.text;
+  const authorText = cardByGif(item.authorCard)?.text;
   if (mode === "company") {
     // needsCompany: the queue card offers its own "Generate for company" button on this answer.
     if (!opt.companyPage.trim()) return NextResponse.json({ error: "this option has no company-page version yet", needsCompany: true }, { status: 409 });
-    writeItem({ ...item, mode, text: opt.companyPage, repost: opt.repostCaption, comment: defaultComment(opt, "company", links), pageComment: defaultPageComment(links) });
+    writeItem({ ...item, mode, text: opt.companyPage, repost: opt.repostCaption, comment: authorText ?? defaultComment(opt, "company", links), pageComment: pageText ?? defaultPageComment(links) });
   } else {
-    writeItem({ ...item, mode, text: opt.companyPost, repost: "", comment: defaultComment(opt, "personal", links), pageComment: "" });
+    writeItem({ ...item, mode, text: opt.companyPost, repost: "", comment: authorText ?? defaultComment(opt, "personal", links), pageComment: "" });
   }
   return NextResponse.json({ ok: true, item: readItem(id) });
 }
@@ -255,6 +264,35 @@ function approve(b: Record<string, unknown>) {
   return NextResponse.json({ ok: true });
 }
 
+/**
+ * The `page` / `author` card ids of a request, checked against the catalog. A slot not sent is left
+ * out (the item keeps what it has); an id the catalog does not hold is an error, so nothing is written.
+ */
+function pickedCards(b: Record<string, unknown>): { fields: Partial<QueueItem> } | { error: string } {
+  const fields: Partial<QueueItem> = {};
+  for (const [slot, field, textField] of [["page", "pageCard", "pageComment"], ["author", "authorCard", "comment"]] as const) {
+    if (b[slot] === undefined || b[slot] === null) continue;
+    const card = findCard(b[slot]);
+    if (!card) return { error: `unknown comment card: ${String(b[slot]).slice(0, 60)}` };
+    fields[field] = cardGif(card.id);
+    fields[textField] = card.text;
+  }
+  return { fields };
+}
+
+/** Pick the comment cards of an item: the card's GIF and its comment line, per slot. Not while it posts. */
+function pickCards(b: Record<string, unknown>) {
+  const id = b.id;
+  if (!isQueueId(id)) return bad("invalid id");
+  const picked = pickedCards(b);
+  if ("error" in picked) return bad(picked.error);
+  const item = readItem(id);
+  if (!item) return bad("no such queue item", 404);
+  if (item.status === "posting") return bad("this post is going out right now: its comments can no longer change", 409);
+  writeItem({ ...item, ...picked.fields });
+  return NextResponse.json({ ok: true, item: readItem(id) });
+}
+
 async function trigger(b: Record<string, unknown>) {
   const id = b.id;
   if (!isQueueId(id)) return bad("invalid id");
@@ -283,12 +321,19 @@ async function trigger(b: Record<string, unknown>) {
     asset = variantImagePath(id, image);
     if (!fs.existsSync(asset)) return bad("that image does not exist (yet)");
   }
-  // The comment cards ride along when the clip produced them; a missing card means a text-only comment.
-  // The logo card is the page's signature; the author's comment (on the repost, or on a personal post)
-  // gets the takeaway card.
+  // A picked card (board) wins; else the clip's cards ride along when it produced them, the logo card
+  // as the page's signature and the takeaway card under the author's comment (on the repost, or on a
+  // personal post). Each slot falls back on its own; no card at all means a text-only comment.
   const cards = cardsFor(id);
   const card = (kind: "post" | "repost") => (cards[kind] ? cardPath(id, kind) : null);
-  writeItem({ ...item, asset, postCard: item.mode === "company" ? card("post") : card("repost"), repostCard: item.mode === "company" ? card("repost") : null, error: undefined });
+  const company = item.mode === "company";
+  writeItem({
+    ...item,
+    asset,
+    postCard: company ? item.pageCard ?? card("post") : item.authorCard ?? card("repost"),
+    repostCard: company ? item.authorCard ?? card("repost") : null,
+    error: undefined,
+  });
 
   const { repoRoot } = loadConfig().resolved;
   spawnDetached(path.join(repoRoot, "app", "scripts", "linkedin-post.mjs"), ["--job", id], path.join(queueDir(), `${id}.log`));
