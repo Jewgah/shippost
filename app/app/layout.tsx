@@ -38,8 +38,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <AuroraBackground />
         <TopBar brandName={brandName} {...who} />
-        <main className="relative z-10 mx-auto max-w-3xl px-5 py-8">{children}</main>
-        <footer className="relative z-10 mx-auto max-w-3xl px-5 pb-10 text-center text-xs text-muted">
+        <main className="relative z-10 w-full px-6 lg:px-10 py-8">{children}</main>
+        <footer className="relative z-10 w-full px-6 lg:px-10 pb-10 text-center text-xs text-muted">
           crafted with <span aria-label="love">❤️</span> by{" "}
           <a
             href="https://hakolkal.com"

@@ -127,8 +127,8 @@ export default function TopPicks({
         </span>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <ul ref={listRef} className="space-y-2 lg:max-h-[78vh] lg:overflow-y-auto lg:pr-1">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] 2xl:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
+        <ul ref={listRef} className="space-y-2 lg:max-h-[calc(100vh-8rem)] lg:overflow-y-auto lg:pr-1">
           {shown.map((o, i) => {
             const on = o.n === active.n;
             const hook = o.companyPost.split("\n").find((l) => l.trim()) ?? "";
@@ -209,18 +209,22 @@ export default function TopPicks({
               </div>
 
               {msg && <p className="rounded-md bg-elevated px-3 py-2 text-xs text-fg">{msg}</p>}
-              <div className="max-h-[56vh] overflow-y-auto">
-                {/* key remounts the preview so the "see more" fold resets per post */}
-                <LinkedInPreview key={active.n} companyPost={active.companyPost} brandName={brandName} hasLogo={hasLogo} {...media} />
+              {/* Wide screens: the post (3/5) on the left, the video panel and the
+                  rest of the option beside it, so nothing hides behind a scroll. */}
+              <div className="grid gap-4 2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+                <div className="max-h-[calc(100vh-13rem)] overflow-y-auto">
+                  {/* key remounts the preview so the "see more" fold resets per post */}
+                  <LinkedInPreview key={active.n} companyPost={active.companyPost} brandName={brandName} hasLogo={hasLogo} {...media} />
+                </div>
+                <div className="space-y-3">
+                  <VideoStudio key={`v${active.n}`} date={date} option={active.n} hasVideo={Boolean(active.video)} />
+                  {active.repostCaption && (
+                    <Section label="Your repost">{active.repostCaption}</Section>
+                  )}
+                  {active.firstComment && <Section label="First comment">{active.firstComment}</Section>}
+                  {active.why && <Section label="Why it works">{active.why.replace(/^_?Why it works:_?\s*/i, "")}</Section>}
+                </div>
               </div>
-
-              <VideoStudio key={`v${active.n}`} date={date} option={active.n} hasVideo={Boolean(active.video)} />
-
-              {active.repostCaption && (
-                <Section label="Your repost">{active.repostCaption}</Section>
-              )}
-              {active.firstComment && <Section label="First comment">{active.firstComment}</Section>}
-              {active.why && <Section label="Why it works">{active.why.replace(/^_?Why it works:_?\s*/i, "")}</Section>}
             </motion.div>
           </AnimatePresence>
         </div>

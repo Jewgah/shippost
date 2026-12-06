@@ -105,7 +105,7 @@ export default function TopBar({
 
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-bg/80 backdrop-blur">
-      <div className="relative mx-auto flex max-w-3xl items-center justify-between px-5 py-3">
+      <div className="relative flex w-full items-center justify-between px-6 py-3 lg:px-10">
         <Link href="/" className="flex items-baseline gap-2">
           <motion.span
             whileHover={reduce ? undefined : { scale: 1.04 }}
