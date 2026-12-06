@@ -42,6 +42,8 @@ export interface QueueItem {
   comment?: string;
   /** Company mode: the page's own comment on its post (the page's voice, the company's site). */
   pageComment?: string;
+  /** Jordan approved it for the next Tue/Thu slot (app/scripts/post-next.mjs posts only approved items). */
+  approved?: boolean;
   /** Set by the trigger when the cards exist: the image attached under each first comment. */
   postCard?: string | null;
   repostCard?: string | null;

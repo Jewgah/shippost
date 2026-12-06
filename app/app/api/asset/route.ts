@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadConfig } from "@/lib/config";
 import { isDraftId } from "@/lib/draftId";
+import { readDraft } from "@/lib/drafts";
 import { effectiveLogoPath, uploadedAvatarPath } from "@/lib/settings";
 import { cardPath, isQueueId, variantImagePath } from "@/lib/linkedinQueue";
 
@@ -60,6 +61,13 @@ export async function GET(req: Request) {
     if (!isQueueId(id) || !Number.isInteger(v) || v < 1 || v > 5)
       return NextResponse.json({ error: "invalid queue id or image" }, { status: 400 });
     file = variantImagePath(id, v, params.get("channel") === "x" ? "x" : "linkedin");
+  } else if (which === "video") {
+    // An option's own `_Video:_` file, looked up from the validated draft + option, never from the query.
+    const date = params.get("date");
+    const n = Number(params.get("option"));
+    const opt = date && isDraftId(date) ? readDraft(date)?.options.find((o) => o.n === n) : undefined;
+    if (!opt?.video || path.extname(opt.video).toLowerCase() !== ".mp4") return NextResponse.json({ error: "no video" }, { status: 404 });
+    file = opt.video;
   } else return NextResponse.json({ error: "unknown asset" }, { status: 400 });
 
   if (!file || !fs.existsSync(file)) {

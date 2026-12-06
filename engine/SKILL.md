@@ -161,6 +161,14 @@ Put it inside an option (anywhere in its block, usually under `_Why it works:_`)
 
 **Aspect: 4:5 for LinkedIn, never 16:9 when a taller cut exists.** On a phone feed a 16:9 video shows as a thin strip; 4:5 (or 1:1) takes more of the screen (common practice, not measured here). The generated clip is already 4:5 (`CLIP_SIZE` in `app/lib/clipProps.ts`). For an attached video, check its size first when `ffprobe` is available (`ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 <file>`); without it, keep the file as given. If it is wider than tall, look beside it (the same folder, or a `matrix/` folder inside that folder) for a taller cut of the same asset, e.g. a name ending in `-4x5.mp4`, else `-1x1.mp4`. Names do not always line up (`launch-video.mp4` vs `matrix/launch-4x5.mp4`, next to an unrelated `social-4x5.mp4`), so only take a cut whose duration matches the original within 1 s (the same `ffprobe` call with `-show_entries format=duration`). A taller cut you have checked this way counts as the author's path under the rule above; never a path you did not see exist. Attach it instead, and say which file replaced which. When no taller cut exists, keep the 16:9 file and say so. Both notes go in the finish message on an interactive run, and on the draft's `>` instructions line on a headless one (it has no finish message), so the author can export a 4:5 cut with whatever tool made the video.
 
+## Step 7.5 - Refresh the top list (keeps the "10 best" current)
+
+The dashboard and the Tue/Thu auto-poster (`app/scripts/post-next.mjs`) read the newest `<draftsDir>/*_top<N>.md`: its options in rank order, first 10 unposted shown, posted ones dropped. After writing the batch:
+- Compare each new option against the top list's unposted options. One that is clearly stronger (hook, specificity, owner recognition) AND not a repeat of a posted or listed topic goes into the top list at its rank; keep at most 15 options, the weakest unposted one leaves (it stays in its own batch file).
+- Copy the option block whole, renumber the list's headers 1..N in rank order (keep `⭐` on 1 only), and add `_Source:_ <batch>.md option <n>`. Every option in the list must carry sections A, B (repost caption) and C: the auto-poster posts on the company page and reposts with B; no B means no repost.
+- Never touch or renumber an option that is already posted or queued (the queue keys on option number): insert only below the last posted or queued one.
+- No em dash, en dash or arrow anywhere in the file.
+
 ## Step 8 — Finish
 
 - **Interactive run (`/shippost`):** tell the author where it saved, that ⭐ is the top pick, and the 3-step publish (post A to the company page → Repost-with-thoughts B to personal → drop C as the first comment). Offer tweaks ("more technical", "shorter", "funnier", "regenerate option 3").

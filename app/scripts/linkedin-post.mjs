@@ -27,6 +27,7 @@
  *
  * Exit codes: 0 ok · 1 the post failed or bad input · 2 chromium missing · 3 another run holds the lock.
  */
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -56,6 +57,7 @@ const flag = (name) => {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : null;
 };
 const dryRun = args.includes('--dry-run');
+const HEADED = args.includes('--login') || process.env.SHIPPOST_LINKEDIN_HEADED === '1';
 const log = (...m) => console.log(new Date().toISOString(), ...m);
 
 const jobPath = (id) => join(JOBS_DIR, `${id}.json`);
@@ -113,10 +115,15 @@ async function openBrowser() {
   }
   mkdirSync(PROFILE_DIR, { recursive: true });
   try {
-    // Headed on purpose: LinkedIn challenges headless browsers far more often.
-    // ponytail: SHIPPOST_LINKEDIN_HEADLESS=1 is for dry runs only (checking selectors without a window);
-    // real posts stay headed, LinkedIn challenges headless browsers far more often.
-    const ctx = await chromium.launchPersistentContext(PROFILE_DIR, { headless: dryRun && process.env.SHIPPOST_LINKEDIN_HEADLESS === '1', viewport: { width: 1280, height: 900 } });
+    // Jordan, 2026-12-06: posting must never take over the screen while he works (a visible window
+    // got closed or typed into, twice). So posting runs in Chromium's new headless mode (the full
+    // browser, no window); only --login opens a window, since a person types into it.
+    // SHIPPOST_LINKEDIN_HEADED=1 brings the window back for debugging.
+    const ctx = await chromium.launchPersistentContext(PROFILE_DIR, {
+      headless: !HEADED,
+      channel: HEADED ? undefined : 'chromium',
+      viewport: { width: 1280, height: 900 },
+    });
     // LinkedIn pages keep loading trackers long after they are usable: 30 s to "load" was missed on
     // a real post (2026-10-19, the page admin dashboard), so navigation gets 90 s everywhere.
     ctx.setDefaultNavigationTimeout(90_000);
@@ -125,6 +132,17 @@ async function openBrowser() {
     console.error(`could not start chromium: ${(e && e.message) || e}\nrun: npx playwright install chromium`);
     unlock();
     process.exit(2);
+  }
+}
+
+// A LinkedIn page sometimes never finishes loading in the automated window (2026-12-06: it spun until
+// Jordan refreshed by hand). Give it 30 s, then reload once with the full 90 s.
+async function gotoSafe(page, url) {
+  try {
+    return await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+  } catch (e) {
+    log(`navigation to ${url} stalled (${String((e && e.message) || e).split('\n')[0]}): reloading once`);
+    return page.goto(url, { waitUntil: 'domcontentloaded' });
   }
 }
 
@@ -263,10 +281,11 @@ async function publish(page, job) {
   // The admin dashboard is the page address Jordan uses; `admin/page-posts/published/` redirected to
   // the personal feed (2026-10-14), and posting from there would post as the person, not the page.
   const start = job.mode === 'company' ? new URL('admin/dashboard/', PAGE_URL).href : 'https://www.linkedin.com/feed/';
-  await page.goto(start, { waitUntil: 'domcontentloaded' });
+  await gotoSafe(page, start);
   if (loggedOut(page.url())) {
     // First run (or an expired session): keep this window open on the login page, wait for the
     // user to log in by hand, then carry on with the post. Nothing is posted before that.
+    if (!HEADED) throw new Error('not logged in to LinkedIn: click "Log in to LinkedIn" in the dashboard queue panel, then post again');
     log('not logged in: waiting up to 5 min for you to log in in the browser window');
     await page.goto('https://www.linkedin.com/login');
     await page.waitForURL((u) => !loggedOut(u.href) && /linkedin\.com\//.test(u.href), { timeout: 5 * 60_000 }).catch((e) => {
@@ -276,7 +295,7 @@ async function publish(page, job) {
           : `not logged in to LinkedIn: the login window closed before the login finished (${(e && e.message) || e})`
       );
     });
-    await page.goto(start, { waitUntil: 'domcontentloaded' });
+    await gotoSafe(page, start);
     if (loggedOut(page.url())) throw new Error('still not logged in to LinkedIn after the login window');
   }
   if (job.mode === 'company' && !/\/company\/[^/]+\/admin/.test(page.url()))
@@ -286,7 +305,7 @@ async function publish(page, job) {
   // the personal feed (2026-10-14), so the page's list is its dashboard, like the dry run's.
   const listUrl = job.mode === 'company' ? start : MY_ACTIVITY;
   const before = dryRun ? [] : await urnsOn(page, listUrl, snippetOf(job.text));
-  if (listUrl !== start) await page.goto(start, { waitUntil: 'domcontentloaded' });
+  if (listUrl !== start) await gotoSafe(page, start);
   const dialog = await openComposer(page);
   // Image FIRST: attaching it after the text wiped the text (measured 2026-10-14, 0 characters left).
   if (job.asset) await attach(page, dialog, job.asset);
@@ -342,11 +361,27 @@ async function confirmPublished(page, text, listUrl, before = []) {
 
 /** The urns of the post cards on `listUrl` containing `snippet` (all of them when it is empty), top first. */
 async function urnsOn(page, listUrl, snippet) {
-  await page.goto(listUrl);
+  await gotoSafe(page, listUrl);
   await dismissPopups(page);
   const cards = page.locator('[data-urn*="urn:li:activity"]');
-  await cards.first().waitFor({ timeout: 15_000 }).catch(() => {});
-  return (snippet ? cards.filter({ hasText: snippet }) : cards).evaluateAll((els) => els.map((e) => e.getAttribute('data-urn')));
+  const analytics = 'a[href*="/analytics/post-summary/urn:li:activity:"]';
+  await page.locator(`[data-urn*="urn:li:activity"], ${analytics}`).first().waitFor({ timeout: 15_000 }).catch(() => {});
+  if (await cards.count()) return (snippet ? cards.filter({ hasText: snippet }) : cards).evaluateAll((els) => els.map((e) => e.getAttribute('data-urn')));
+  // Measured 2026-12-06: the member's activity page has no data-urn any more; a post's id is only in
+  // its "View analytics" link. A card = the widest ancestor holding that one analytics link.
+  return page.evaluate(
+    ([sel, snip]) => {
+      const out = [];
+      for (const a of document.querySelectorAll(sel)) {
+        let card = a;
+        while (card.parentElement && card.parentElement.querySelectorAll(sel).length === 1) card = card.parentElement;
+        const urn = a.href.match(/urn:li:activity:\d+/)?.[0];
+        if (urn && (!snip || card.innerText.includes(snip)) && !out.includes(urn)) out.push(urn);
+      }
+      return out;
+    },
+    [analytics, snippet]
+  );
 }
 
 /** The first of those urns that is not in `before` (null = none after `tries`). */
@@ -369,10 +404,22 @@ async function actAs(page, name) {
   const sw = page.locator('[aria-label="Switch to different account"]').first();
   // No switch at all means no page to act as: the member is the only identity.
   if (!name && !(await sw.waitFor({ timeout: 5000 }).then(() => true, () => false))) return;
-  await sw.click();
   // Like the repost editor, this modal has no dialog role: find it by its title, then its box.
   const dlg = page.getByText(/^comment, react, and repost as$/i).first().locator('xpath=ancestor::*[.//button[normalize-space()="Save"]][1]');
-  await dlg.waitFor({ timeout: 15_000 });
+  // Measured 2026-12-06 on a video post: a click before the page settles opens nothing (the picker
+  // never showed in 15 s; the same click a minute later opened it at once). Click, look, retry.
+  for (let attempt = 1; ; attempt++) {
+    // Measured 2026-12-06 in the headed window: the mouse click often opens nothing (like Repost);
+    // Enter on the focused switch is tried first, then the click.
+    if (attempt % 2) await sw.focus().then(() => page.keyboard.press('Enter')).catch(() => clickUnstable(page, sw));
+    else await clickUnstable(page, sw);
+    if (await dlg.waitFor({ timeout: 6_000 }).then(() => true, () => false)) break;
+    if (attempt >= 4) throw new Error('the "Comment, react, and repost as" picker did not open after 4 clicks');
+    log(`identity picker did not open (try ${attempt}), retrying`);
+    if (attempt >= 2) await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+    await dismissPopups(page);
+    await page.waitForTimeout(2_000 * attempt);
+  }
   const option = name
     ? dlg.getByText(new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'i')).first()
     : dlg.locator('li, [role="radio"], label').first();
@@ -396,7 +443,7 @@ async function actAs(page, name) {
  * submit is a "Comment" button next to "Share photo". Enter would submit, so new lines are Shift+Enter.
  */
 async function commentOn(page, urn, text, asPage, label, image = null) {
-  await page.goto(`https://www.linkedin.com/feed/update/${urn}/`);
+  await gotoSafe(page, `https://www.linkedin.com/feed/update/${urn}/`);
   await dismissPopups(page);
   // Always set, never assumed: LinkedIn remembers the last identity chosen on a post.
   await actAs(page, asPage);
@@ -496,7 +543,7 @@ async function repost(page, job, urn) {
   if (!urn) throw new Error('found no page post to repost');
   // Earlier reposts with the same caption: the confirmation below only accepts a new one.
   const before = dryRun ? [] : await urnsOn(page, MY_ACTIVITY, snippetOf(job.repost));
-  await page.goto(`https://www.linkedin.com/feed/update/${urn}/`);
+  await gotoSafe(page, `https://www.linkedin.com/feed/update/${urn}/`);
   await dismissPopups(page);
   await actAs(page, null); // the repost is the member's, whatever identity was last used on this post
   const withThoughts = page.getByText(/^repost with (your )?thoughts$/i).first();
@@ -510,7 +557,10 @@ async function repost(page, job, urn) {
   const editor = page.locator('[contenteditable="true"]:not([aria-label*="comment" i])').filter({ visible: true }).last();
   const waits = [5_000, 10_000, 20_000, 30_000, 45_000];
   for (let attempt = 0; ; attempt++) {
-    await clickUnstable(page, page.getByRole('button', { name: /^repost$/i }).first());
+    // Measured 2026-12-06: a mouse click on Repost no longer opens its menu (it only focuses the
+    // button); Enter on the focused button does. Enter first, the click as a fallback.
+    const repostBtn = page.getByRole('button', { name: /^repost$/i }).first();
+    await repostBtn.focus().then(() => page.keyboard.press('Enter')).catch(() => clickUnstable(page, repostBtn));
     if (await withThoughts.waitFor({ timeout: 5_000 }).then(() => true, () => false)) {
       // A normal click first (it waits for the menu to finish sliding in: a coordinate click taken
       // too early misses), then its coordinates: on a video post the entry re-renders every tick, so
@@ -658,8 +708,21 @@ async function runJob(ctx, job) {
     // that posts twice. Each follow-up records its own flag, so the item shows what got done.
     saveJob({ ...readJob(job.id), status: 'posted', postedAt: new Date().toISOString(), urn });
     log(`job ${job.id}: posted ${urn}`);
+    // Measured 2026-12-06: on a video post 30-60 s old, the identity picker and the Repost menu
+    // never opened; ~5 min later both worked. ponytail: a fixed wait, poll the post page if 3 min ever falls short.
+    if (/\.mp4$/i.test(job.asset ?? '')) {
+      log('video post: waiting 3 min for LinkedIn to finish processing it before the repost and comments');
+      await page.waitForTimeout(180_000);
+    }
     const failures = await followUps(page, readJob(job.id), urn);
-    if (failures.length) throw new Error(failures.join(' | '));
+    if (failures.length) {
+      // Jordan, 2026-12-06: "i dont want a half posted post to remain". A post whose repost or
+      // comments failed is taken down whole (repost first, then the page post, which takes its
+      // comments with it) and goes back to the queue for the next slot.
+      await page.screenshot({ path: join(JOBS_DIR, `${job.id}.error.png`) }).catch(() => {});
+      await rollBack(page, job.id, failures.join(' | '));
+      return;
+    }
     log(`job ${job.id}: done`);
   } catch (e) {
     await page.screenshot({ path: join(JOBS_DIR, `${job.id}.error.png`) }).catch(() => {});
@@ -669,6 +732,54 @@ async function runJob(ctx, job) {
     saveJob({ ...readJob(job.id), status, error: String((e && e.message) || e) });
     throw e;
   }
+}
+
+/**
+ * Take a half-posted item down whole (its repost first, then the page post, which takes its
+ * comments with it) and put it back in the queue. Throws, leaving it "posted" with a loud error,
+ * when a delete fails: a post must never be silently left half done.
+ */
+async function rollBack(page, id, why) {
+  const done = readJob(id);
+  const left = [];
+  const failed = [];
+  for (const u of [done.repostUrn, done.urn].filter(Boolean)) {
+    await deletePost(page, u).catch((err) => failed.push([u, (err && err.message) || err]));
+  }
+  // Measured 2026-12-06: the repost's own delete failed, yet deleting the page post took the repost
+  // with it. A failed delete counts only if the post is still there now.
+  for (const [u, why] of failed) {
+    await gotoSafe(page, `https://www.linkedin.com/feed/update/${u}/`).catch(() => {});
+    const gone = await page.getByText(/post not found|deleted or removed/i).first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
+    if (gone) log(`${u} is gone (removed with the page post)`);
+    else left.push(`${u}: ${why}`);
+  }
+  if (left.length) {
+    saveJob({ ...done, status: 'posted', error: `${why} || ROLLBACK FAILED, delete by hand: ${left.join(' | ')}` });
+    throw new Error(`ROLLBACK FAILED, delete by hand || ${left.join(' | ')}`);
+  }
+  const { urn: _u, postedAt: _p, reposted: _r, repostUrn: _ru, commented: _c, repostCommented: _rc, startedAt: _s, picked: _pk, ...rest } = done;
+  saveJob({ ...rest, status: 'queued', error: `rolled back (deleted) after: ${why}` });
+  log(`job ${id}: rolled back, post deleted and put back in the queue`);
+}
+
+/**
+ * Delete one of our posts (the page post as its admin, or the member's repost). Measured 2026-12-06:
+ * "Open control menu for post by <name>" opens a menu with "Delete post", then a confirm "Delete".
+ * Confirmed by reloading the post page: LinkedIn shows "Post not found".
+ */
+async function deletePost(page, urn) {
+  const url = `https://www.linkedin.com/feed/update/${urn}/`;
+  await gotoSafe(page, url);
+  await dismissPopups(page);
+  await clickUnstable(page, page.locator('button[aria-label^="Open control menu for post" i]').first());
+  await clickUnstable(page, page.getByText(/^\s*delete( post| repost)?\s*$/i).first());
+  await page.locator('[role="alertdialog"], [role="dialog"], dialog').getByRole('button', { name: /^delete$/i }).first().click({ timeout: 15_000 });
+  await page.waitForTimeout(3_000);
+  await gotoSafe(page, url);
+  if (!(await page.getByText(/post not found|deleted or removed/i).first().waitFor({ timeout: 15_000 }).then(() => true, () => false)))
+    throw new Error(`still on LinkedIn after Delete (${url})`);
+  log(`deleted ${urn}`);
 }
 
 async function main() {
@@ -692,9 +803,10 @@ async function main() {
   }
 
   const followOnly = args.includes('--followups');
-  const id = flag(followOnly ? '--followups' : '--job');
+  const rollbackOnly = args.includes('--rollback');
+  const id = flag(rollbackOnly ? '--rollback' : followOnly ? '--followups' : '--job');
   if (!id || !/^[\w-]+$/.test(id) || !existsSync(jobPath(id))) {
-    console.error(id ? `no such queue item: ${id}` : 'usage: linkedin-post.mjs --login | --job <id> [--dry-run] | --followups <id>');
+    console.error(id ? `no such queue item: ${id}` : 'usage: linkedin-post.mjs --login | --job <id> [--dry-run] | --followups <id> | --rollback <id>');
     return process.exit(1);
   }
   // Lock BEFORE reading the item: two runs must never both see it "queued".
@@ -703,12 +815,12 @@ async function main() {
     return process.exit(3);
   }
   const job = readJob(id);
-  if (followOnly && (job.status !== 'posted' || !job.urn)) {
+  if ((followOnly || rollbackOnly) && (job.status !== 'posted' || !job.urn)) {
     log(`item ${id} is ${job.status}${job.urn ? '' : ' with no post urn'}: nothing to follow up`);
     unlock();
     return process.exit(1);
   }
-  if (job.status !== 'queued' && !dryRun && !followOnly) {
+  if (job.status !== 'queued' && !dryRun && !followOnly && !rollbackOnly) {
     log(`item ${id} is ${job.status}, not queued: not posting it again`);
     unlock();
     return process.exit(1);
@@ -717,7 +829,8 @@ async function main() {
   const ctx = await openBrowser();
   let failed = false;
   try {
-    if (followOnly) await finishJob(ctx, job);
+    if (rollbackOnly) await rollBack(ctx.pages()[0] ?? (await ctx.newPage()), id, job.error || 'rollback requested');
+    else if (followOnly) await finishJob(ctx, job);
     else await runJob(ctx, job);
   } catch (e) {
     failed = true;
@@ -726,7 +839,28 @@ async function main() {
     await ctx.close();
     unlock();
   }
+  if (!dryRun) notifyOutcome(id);
   process.exit(failed ? 1 : 0);
+}
+
+// The outcome as a macOS notification (terminal-notifier); clicking opens the post in shippost.
+// Best effort: no notifier installed = no notification, the item and the log still say it all.
+function notifyOutcome(id) {
+  let j;
+  try {
+    j = readJob(id);
+  } catch {
+    return;
+  }
+  const first = (s) => String(s ?? '').split('\n')[0].slice(0, 160);
+  const [subtitle, message] =
+    j.status === 'posted' && !j.error ? [`Posted: ${j.topic}`, 'Page post, your repost and both comments are live.']
+    : j.status === 'posted' && /ROLLBACK FAILED/.test(j.error) ? ['HALF POSTED, delete it by hand', first(j.error.split('||')[1])]
+    : j.status === 'posted' ? [`Posted, follow-ups missing: ${j.topic}`, first(j.error)]
+    : /^rolled back/.test(j.error ?? '') ? [`Did not go out: ${j.topic}`, `Deleted and back in the queue. ${first(j.error)}`]
+    : [`Post failed: ${j.topic}`, first(j.error)];
+  const url = `http://localhost:3030/draft/${j.draft}?option=${j.option}`;
+  spawnSync('terminal-notifier', ['-title', 'shippost', '-subtitle', subtitle, '-message', message, '-open', url, '-group', `shippost-${id}`], { stdio: 'ignore' });
 }
 
 await main();

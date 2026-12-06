@@ -94,6 +94,7 @@ export async function POST(req: Request) {
   if (b.action === "mode") return switchMode(b);
   if (b.action === "requeue") return requeue(b);
   if (b.action === "followups") return followups(b);
+  if (b.action === "approve") return approve(b);
   return b.action === "trigger" ? trigger(b) : addToQueue(b);
 }
 
@@ -155,6 +156,7 @@ async function addToQueue(b: Record<string, unknown>) {
     comment,
     pageComment: mode === "company" ? pageComment : "",
     status: "queued",
+    ...(b.approved === true ? { approved: true } : {}),
     createdAt: new Date().toISOString(),
     ...(opt.video ? { attachVideo: opt.video } : {}),
   };
@@ -242,10 +244,23 @@ function followups(b: Record<string, unknown>) {
   return NextResponse.json({ ok: true, started: true, id });
 }
 
+/** Approve (or un-approve) a queued item for the scheduler. Nothing is posted without this flag. */
+function approve(b: Record<string, unknown>) {
+  const id = b.id;
+  if (!isQueueId(id)) return bad("invalid id");
+  const item = readItem(id);
+  if (!item) return bad("no such queue item", 404);
+  if (item.status !== "queued" && item.status !== "failed") return bad(`this post is ${item.status}`, 409);
+  writeItem({ ...item, approved: b.approved !== false });
+  return NextResponse.json({ ok: true });
+}
+
 async function trigger(b: Record<string, unknown>) {
   const id = b.id;
   if (!isQueueId(id)) return bad("invalid id");
-  const image = b.image === null || b.image === undefined ? null : Number(b.image);
+  // "auto": your video, else the first rendered image, else none (what the scheduler picks).
+  const auto = b.image === "auto" && isQueueId(id) ? imagesFor(id) : null;
+  const image = auto ? (auto.includes(5) ? 5 : auto.includes(1) ? 1 : null) : b.image === null || b.image === undefined ? null : Number(b.image);
   if (image !== null && !(Number.isInteger(image) && image >= 1 && image <= 5))
     return bad("image must be 1, 2, 3, 4 (the clip), 5 (your video) or null");
 
@@ -293,8 +308,12 @@ export async function GET(req: Request) {
 
   let items = listQueue();
   settleDeadRuns(items);
+  // Not while the runner works: a post whose follow-ups fail is deleted and requeued before the
+  // runner exits, and must never reach the picks log or the voice corpus (2026-12-06).
+  const busy = runnerBusy();
   for (const item of items) {
-    if (item.status !== "posted" || item.picked) continue;
+    // `error` on a posted item = half posted: it is rolled back, never counted as published.
+    if (busy || item.status !== "posted" || item.picked || item.error) continue;
     // Marked first: a crash between the two would at worst miss one pick, never record it twice.
     writeItem({ ...item, picked: true });
     item.picked = true;

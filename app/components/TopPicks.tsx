@@ -1,0 +1,246 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import type { DraftOption } from "@/lib/draftParser";
+import { PillarTag, ScoreBadge } from "./badges";
+import LinkedInPreview from "./LinkedInPreview";
+
+// ponytail: the "top list" is one curated draft (its options in rank order); the board shows its
+// first `limit` options not posted yet, so a published post drops off and the bench slides in.
+export default function TopPicks({
+  date,
+  options,
+  posted,
+  queue,
+  rendered,
+  brandName,
+  hasLogo,
+  companyUrl,
+  pick,
+  limit = 10,
+}: {
+  date: string;
+  options: DraftOption[];
+  posted: number[];
+  /** This list's queue items (queued, posting or failed), one per option at most. */
+  queue: { id: string; option: number; status: string; approved: boolean }[];
+  rendered: number[];
+  brandName: string;
+  hasLogo: boolean;
+  companyUrl: string;
+  /** Option to open on (a notification links to /?pick=N). */
+  pick?: number;
+  limit?: number;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const reduce = useReducedMotion();
+  const live = options.filter((o) => !posted.includes(o.n));
+  const shown = live.slice(0, limit);
+  const bench = live.slice(limit);
+  const [sel, setSel] = useState(() => Math.max(0, shown.findIndex((o) => o.n === pick)));
+  const active = shown[Math.min(sel, shown.length - 1)];
+  const listRef = useRef<HTMLUListElement>(null);
+
+  const move = useCallback((d: number) => setSel((s) => Math.max(0, Math.min(shown.length - 1, s + d))), [shown.length]);
+
+  // Arrow keys / j k walk the list, Enter opens the full draft. Ignored while typing in a field.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.closest("input, textarea, select, [contenteditable]")) return;
+      // Enter on a focused button or link is that control's own click, never "open the draft".
+      if (e.key === "Enter" && t.closest("button, a")) return;
+      if (e.key === "ArrowDown" || e.key === "j") (e.preventDefault(), move(1));
+      else if (e.key === "ArrowUp" || e.key === "k") (e.preventDefault(), move(-1));
+      else if (e.key === "Enter" && active) window.location.href = `/draft/${date}?option=${active.n}`;
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [move, active, date]);
+
+  useEffect(() => {
+    listRef.current?.querySelector<HTMLElement>(`[data-i="${sel}"]`)?.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+  }, [sel, reduce]);
+
+  if (!active) {
+    return (
+      <p className="mb-8 rounded-2xl border border-border bg-surface p-6 text-sm text-muted">
+        Every pick is posted. Refill the list with /shippost.
+      </p>
+    );
+  }
+
+  const item = queue.find((q) => q.option === active.n);
+  const api = async (body: Record<string, unknown>) => {
+    const r = await fetch("/api/linkedin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    return j;
+  };
+  // Company post + your repost, the same fields the auto-poster uses.
+  const ensureItem = async (): Promise<string> => {
+    if (item) {
+      if (!item.approved) await api({ action: "approve", id: item.id });
+      return item.id;
+    }
+    const pageComment = companyUrl ? `More of what we build: ${companyUrl}` : "";
+    const j = await api({ date, option: active.n, mode: "company", text: active.companyPost, repost: active.repostCaption, comment: active.firstComment, pageComment, approved: true });
+    return j.item.id;
+  };
+  const act = async (kind: "approve" | "unapprove" | "post") => {
+    setBusy(kind);
+    setMsg(null);
+    try {
+      if (kind === "unapprove" && item) await api({ action: "approve", id: item.id, approved: false });
+      else {
+        const id = await ensureItem();
+        if (kind === "post") {
+          await api({ action: "trigger", id, image: "auto" });
+          setMsg("Posting in the background, no window (about 7 min with a video). You'll get a notification.");
+        } else setMsg(`Approved: it goes out ${nextSlot()}.`);
+      }
+      router.refresh();
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const media = active.video
+    ? { videoSrc: `/api/asset?which=video&date=${date}&option=${active.n}` }
+    : rendered.includes(active.n)
+      ? { imageSrc: `/api/asset?which=visual&date=${date}&option=${active.n}` }
+      : {};
+
+  return (
+    <section className="mb-8">
+      <div className="mb-3 flex items-baseline justify-between gap-3">
+        <h2 className="text-lg font-semibold text-fg">Top {shown.length} to post</h2>
+        <span className="font-mono text-xs text-muted">
+          {posted.length} posted · {bench.length} on the bench · ↑↓ to browse, ⏎ to open
+        </span>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        <ul ref={listRef} className="space-y-2 lg:max-h-[78vh] lg:overflow-y-auto lg:pr-1">
+          {shown.map((o, i) => {
+            const on = o.n === active.n;
+            const hook = o.companyPost.split("\n").find((l) => l.trim()) ?? "";
+            return (
+              <li key={o.n} data-i={i}>
+                <button
+                  type="button"
+                  onClick={() => setSel(i)}
+                  onMouseEnter={() => setSel(i)}
+                  className={`relative w-full rounded-xl border p-3 text-left transition duration-150 ${
+                    on ? "border-accent bg-elevated shadow-glow" : "border-border bg-surface hover:border-accent/60"
+                  }`}
+                >
+                  {on && !reduce && (
+                    <motion.span layoutId="top-pick-bar" className="absolute inset-y-2 left-0 w-1 rounded-full bg-accent" />
+                  )}
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-sm font-semibold text-accent">#{i + 1}</span>
+                    <span className="truncate font-medium text-fg">{o.topic}</span>
+                    <span className="ml-auto flex shrink-0 items-center gap-1">
+                      {o.video && <span className="rounded-full bg-accent/15 px-1.5 py-0.5 text-[10px] font-semibold text-accent">▶</span>}
+                      {queue.find((q) => q.option === o.n)?.approved && (
+                        <span className="rounded-full bg-good/15 px-1.5 py-0.5 text-[10px] font-semibold text-good">approved</span>
+                      )}
+                      <ScoreBadge score={o.score} />
+                    </span>
+                  </div>
+                  <p className="mt-1 line-clamp-2 text-xs text-muted">{hook}</p>
+                </button>
+              </li>
+            );
+          })}
+          {bench.length > 0 && (
+            <li className="px-1 pt-2 text-xs text-muted">
+              Next up when one goes out: {bench.map((o) => o.topic).join(" · ")}
+            </li>
+          )}
+        </ul>
+
+        <div className="lg:sticky lg:top-4 lg:self-start">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={active.n}
+              initial={reduce ? false : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduce ? { opacity: 0 } : { opacity: 0, y: -8 }}
+              transition={{ duration: 0.18, ease: "easeOut" }}
+              className="space-y-3 rounded-2xl border border-border bg-surface p-4"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <PillarTag pillar={active.pillar} />
+                <ScoreBadge score={active.score} />
+                <div className="ml-auto flex gap-2">
+                  <button type="button" onClick={() => move(-1)} disabled={sel === 0} className="rounded-md border border-border px-2 py-1 text-xs text-muted hover:text-fg disabled:opacity-40" aria-label="Previous">
+                    ↑
+                  </button>
+                  <button type="button" onClick={() => move(1)} disabled={sel >= shown.length - 1} className="rounded-md border border-border px-2 py-1 text-xs text-muted hover:text-fg disabled:opacity-40" aria-label="Next">
+                    ↓
+                  </button>
+                  <Link href={`/draft/${date}?option=${active.n}`} className="rounded-md border border-border px-2 py-1 text-xs text-muted hover:text-fg">
+                    Edit
+                  </Link>
+                  {item?.status === "posting" ? (
+                    <span className="rounded-md bg-elevated px-3 py-1 text-xs text-muted">Posting…</span>
+                  ) : item?.approved ? (
+                    <button type="button" disabled={!!busy} onClick={() => act("unapprove")} className="rounded-md border border-good/50 px-3 py-1 text-xs font-semibold text-good hover:opacity-80 disabled:opacity-50">
+                      ✓ Approved · undo
+                    </button>
+                  ) : (
+                    <button type="button" disabled={!!busy} onClick={() => act("approve")} className="rounded-md border border-accent px-3 py-1 text-xs font-semibold text-accent hover:bg-accent/10 disabled:opacity-50">
+                      {busy === "approve" ? "…" : "Approve for next slot"}
+                    </button>
+                  )}
+                  <button type="button" disabled={!!busy || item?.status === "posting"} onClick={() => act("post")} className="rounded-md bg-accent px-3 py-1 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50">
+                    {busy === "post" ? "Starting…" : "Post now"}
+                  </button>
+                </div>
+              </div>
+
+              {msg && <p className="rounded-md bg-elevated px-3 py-2 text-xs text-fg">{msg}</p>}
+              <div className="max-h-[56vh] overflow-y-auto">
+                {/* key remounts the preview so the "see more" fold resets per post */}
+                <LinkedInPreview key={active.n} companyPost={active.companyPost} brandName={brandName} hasLogo={hasLogo} {...media} />
+              </div>
+
+              {active.repostCaption && (
+                <Section label="Your repost">{active.repostCaption}</Section>
+              )}
+              {active.firstComment && <Section label="First comment">{active.firstComment}</Section>}
+              {active.why && <Section label="Why it works">{active.why.replace(/^_?Why it works:_?\s*/i, "")}</Section>}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// The scheduler slot: Tue + Thu at 9:00 (the launchd job that runs app/scripts/post-next.mjs).
+function nextSlot(): string {
+  const d = new Date();
+  for (let i = 0; i < 8; i++) {
+    const c = new Date(d.getFullYear(), d.getMonth(), d.getDate() + i, 9);
+    if ((c.getDay() === 2 || c.getDay() === 4) && c > d) return c.toLocaleString(undefined, { weekday: "long", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  }
+  return "at the next slot";
+}
+
+function Section({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</div>
+      <p className="whitespace-pre-wrap text-sm text-fg">{children}</p>
+    </div>
+  );
+}
