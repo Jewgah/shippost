@@ -14,6 +14,7 @@ export default function DraftList({ drafts, channel = "linkedin" }: { drafts: Dr
   const reduce = useReducedMotion();
   const router = useRouter();
   const [query, setQuery] = useState("");
+  const [postedOnly, setPostedOnly] = useState(false);
   // Mirror the server-provided list so a delete can drop the card instantly; the prop resyncs it
   // after router.refresh() lands the new server render.
   const [items, setItems] = useState(drafts);
@@ -27,11 +28,12 @@ export default function DraftList({ drafts, channel = "linkedin" }: { drafts: Dr
   // Filter client-side over what the list actually holds: topics + the friendly date.
   const q = query.trim().toLowerCase();
   const filtered = useMemo(() => {
-    if (!q) return items;
-    return items.filter((d) =>
+    const pool = postedOnly ? items.filter((d) => d.postedOptions.length > 0) : items;
+    if (!q) return pool;
+    return pool.filter((d) =>
       [formatDraftId(d.date), d.topPick ?? "", ...d.topics].join(" ").toLowerCase().includes(q)
     );
-  }, [items, q]);
+  }, [items, q, postedOnly]);
 
   if (items.length === 0) {
     return (
@@ -48,7 +50,8 @@ export default function DraftList({ drafts, channel = "linkedin" }: { drafts: Dr
   return (
     <div>
       {items.length >= SEARCH_THRESHOLD && (
-        <div className="relative mb-4">
+        <div className="mb-4 flex gap-2">
+        <div className="relative flex-1">
           <svg
             aria-hidden="true"
             width="16"
@@ -69,11 +72,26 @@ export default function DraftList({ drafts, channel = "linkedin" }: { drafts: Dr
             className="w-full rounded-xl border border-border bg-surface py-2.5 pl-10 pr-3 text-sm text-fg outline-none transition placeholder:text-muted focus:border-accent"
           />
         </div>
+        <button
+          type="button"
+          aria-pressed={postedOnly}
+          onClick={() => setPostedOnly((v) => !v)}
+          className={`shrink-0 rounded-xl border px-4 text-sm transition ${
+            postedOnly ? "border-good/60 bg-good/15 text-good" : "border-border bg-surface text-muted hover:text-fg"
+          }`}
+        >
+          ✓ Posted ({items.filter((d) => d.postedOptions.length > 0).length})
+        </button>
+        </div>
       )}
 
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-border bg-surface p-8 text-center text-sm text-muted">
-          No drafts match <span className="text-fg">&ldquo;{query.trim()}&rdquo;</span>.
+          {q ? (
+            <>No {postedOnly ? "posted " : ""}drafts match <span className="text-fg">&ldquo;{query.trim()}&rdquo;</span>.</>
+          ) : (
+            "No posted drafts here yet."
+          )}
         </div>
       ) : (
         <ul className="space-y-3">

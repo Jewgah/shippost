@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(drafts): a "Posted" filter on the drafts list (2026-12-07)
+
+**Problem:** In a long drafts archive there was no way to see only the runs a post went out from.
+
+**Solution:** A "Posted (N)" toggle next to the drafts search. When on, the list keeps only drafts with at least one posted option, and the search still applies on top.
+
+**Files changed:** app/components/DraftList.tsx, ROADMAP.md
+
 ## feat(scheduler): a reminder every 3 days that opens the dashboard (2026-12-07)
 
 **Problem:** Between posting slots nothing brought Jordan back to the app to approve or remove picks.
