@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(scheduler): a reminder every 3 days that opens the dashboard (2026-12-07)
+
+**Problem:** Between posting slots nothing brought Jordan back to the app to approve or remove picks.
+
+**Solution:** `post-next.mjs --remind` starts the dashboard if it is down, then shows a macOS notification (terminal-notifier) whose click opens http://localhost:3030. A local launchd agent `com.jordanperez.shippost-remind` (outside the repo) runs it every 259200 s (3 days).
+
+**Files changed:** app/scripts/post-next.mjs, ROADMAP.md
+
 ## feat(board): remove an irrelevant pick so the next one slides in, and the repost comment GIF retries the file input (2026-12-07)
 
 **Problem:** Some top-list picks were not relevant any more and there was no way to drop one: it kept its slot and the scheduler kept asking about it. Separately, Post now on #6 (2026-12-07) attached the GIF to the page comment but not to the comment on the repost: "Share photo" opened no file chooser in 10 s, and that timeout rejected the race before the file-input path could answer.

@@ -6,6 +6,7 @@
  *
  *   node app/scripts/post-next.mjs            post now
  *   node app/scripts/post-next.mjs --dry-run  say what would go out, change nothing
+ *   node app/scripts/post-next.mjs --remind   start the dashboard if down, then a notification that opens it
  *
  * The top list is the newest draft whose id ends in `_top` / `_top<N>`; its options are in rank order.
  * Goes through the dashboard API (starting `npm run dev` if it is down) so asset choice, comment cards
@@ -106,6 +107,8 @@ function notify(subtitle, message, url) {
 
 async function main() {
   await ensureServer();
+  // Jordan, 2026-12-07: a nudge every 3 days (launchd com.jordanperez.shippost-remind) back to the app.
+  if (process.argv.includes('--remind')) return notify('Time to check your posts', 'Open shippost: approve, remove or post a pick.', BASE);
   const top = topList();
   let { items } = await api('GET');
   const gone = removed(top.id);
