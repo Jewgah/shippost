@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(settings): a loader on open, routes warmed on dev boot, and a cleaner settings page (2026-12-07)
+
+**Problem:** Opening Settings showed nothing for seconds. Measured: the first visit after a dev-server start compiles the route (`Compiled /settings in 8.4s`), and while the Mac was overloaded (load average 98, other jobs running) even API calls took 10 to 20 s; with the machine calm they answer in under 0.3 s. The page itself stretched across the full width with small, loose sections.
+
+**Solution:** The gear icon spins while /settings loads (`useLinkStatus`), and `app/settings/loading.tsx` shows a skeleton at once. In dev, `instrumentation.ts` fetches `/` and `/settings` 3 s after boot so they are compiled before the first click. The page is centered (max-w-4xl) with a subtitle; each section has its title and help on the left and controls on the right; the posting mode is two selectable cards instead of a toggle; the voice corpus count is a badge.
+
+**Files changed:** app/components/TopBar.tsx, app/app/settings/loading.tsx (new), app/instrumentation.ts, app/app/settings/page.tsx, app/components/SettingsPanel.tsx, ROADMAP.md
+
 ## feat(drafts): a "Posted" filter on the drafts list (2026-12-07)
 
 **Problem:** In a long drafts archive there was no way to see only the runs a post went out from.

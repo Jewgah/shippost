@@ -16,4 +16,13 @@ export async function register() {
   } catch {
     /* best-effort — never block startup */
   }
+
+  // Dev only: compile the main routes right after boot. Next dev compiles a route on its first
+  // visit, and /settings took 8.4 s that way (2026-12-07); warmed here, the first click is instant.
+  if (process.env.NODE_ENV === "development") {
+    const base = `http://localhost:${process.env.PORT ?? 3030}`;
+    setTimeout(async () => {
+      for (const route of ["/", "/settings"]) await fetch(base + route).catch(() => {});
+    }, 3000);
+  }
 }

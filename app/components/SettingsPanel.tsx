@@ -44,20 +44,18 @@ export default function SettingsPanel({
     <div className="space-y-4">
       <Section
         title="Posting mode"
-        desc="Personal-only writes one first-person post per option for your profile. Company mode also produces a company-page post (A) + a repost caption (B)."
+        desc="What each draft option contains. Applies to the next drafts."
       >
-        <div className="flex items-center gap-3">
-          <Toggle on={company} disabled={savingMode} onClick={toggleMode} />
-          <span className="text-sm text-fg">
-            {company ? "Company mode (A / B)" : "Personal-only"}
-            <span className="ml-2 text-xs text-muted">{company ? "" : "· default"}</span>
-          </span>
+        <div role="radiogroup" aria-label="Posting mode" className="grid gap-3 sm:grid-cols-2">
+          <ModeCard on={!company} disabled={savingMode} onPick={() => company && toggleMode()} title="Personal only" text="One first-person post per option, for your profile." />
+          <ModeCard on={company} disabled={savingMode} onPick={() => !company && toggleMode()} title="Company + repost" text="A company-page post (A) and your repost caption (B)." />
         </div>
       </Section>
 
       <Section
         title="Your voice"
-        desc={`${postCount} post${postCount === 1 ? "" : "s"} in your corpus — drafts are written to match this voice. Add more anytime.`}
+        badge={`${postCount} post${postCount === 1 ? "" : "s"}`}
+        desc="Drafts are written to match the posts in your corpus. Add more anytime."
       >
         <VoiceUploads onChange={() => router.refresh()} />
       </Section>
@@ -66,7 +64,7 @@ export default function SettingsPanel({
         title="Brand & identity"
         desc="Your company logo appears on company-mode previews; your photo appears on personal-only previews."
       >
-        <div className="flex flex-wrap gap-8">
+        <div className="flex flex-wrap gap-6">
           <ImageUpload which="logo" label={`Company logo${brandName ? ` · ${brandName}` : ""}`} has={hasLogo} rounded="rounded-lg" onChange={() => router.refresh()} />
           <ImageUpload which="avatar" label={`Your photo${authorName ? ` · ${authorName}` : ""}`} has={hasAvatar} rounded="rounded-full" onChange={() => router.refresh()} />
         </div>
@@ -75,34 +73,40 @@ export default function SettingsPanel({
   );
 }
 
-function Section({ title, desc, children }: { title: string; desc: string; children: React.ReactNode }) {
+// Title and help on the left, controls on the right (stacked on narrow screens).
+function Section({ title, desc, badge, children }: { title: string; desc: string; badge?: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-2xl border border-border bg-surface p-5">
-      <h2 className="text-sm font-semibold text-fg">{title}</h2>
-      <p className="mt-0.5 text-xs text-muted">{desc}</p>
-      <div className="mt-4">{children}</div>
+    <section className="grid gap-4 rounded-2xl border border-border bg-surface p-6 md:grid-cols-[14rem_minmax(0,1fr)] md:gap-8">
+      <div>
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-fg">
+          {title}
+          {badge && <span className="rounded-full bg-accent/15 px-2 py-0.5 font-mono text-[10px] text-accent">{badge}</span>}
+        </h2>
+        <p className="mt-1 text-xs leading-relaxed text-muted">{desc}</p>
+      </div>
+      <div>{children}</div>
     </section>
   );
 }
 
-function Toggle({ on, disabled, onClick }: { on: boolean; disabled?: boolean; onClick: () => void }) {
+function ModeCard({ on, disabled, onPick, title, text }: { on: boolean; disabled?: boolean; onPick: () => void; title: string; text: string }) {
   const reduce = useReducedMotion();
   return (
     <button
       type="button"
-      role="switch"
+      role="radio"
       aria-checked={on}
       disabled={disabled}
-      onClick={onClick}
-      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-60 ${
-        on ? "bg-accent" : "bg-border"
+      onClick={onPick}
+      className={`relative rounded-xl border p-4 text-left transition disabled:opacity-60 ${
+        on ? "border-accent bg-accent/10" : "border-border bg-elevated/40 hover:border-accent/60"
       }`}
     >
-      <motion.span
-        layout={!reduce}
-        transition={{ type: "spring", stiffness: 500, damping: 32 }}
-        className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow ${on ? "left-[22px]" : "left-0.5"}`}
-      />
+      <span className={`absolute right-4 top-4 h-4 w-4 rounded-full border-2 ${on ? "border-accent" : "border-border"}`}>
+        {on && <motion.span layoutId={reduce ? undefined : "mode-dot"} className="absolute inset-[2px] rounded-full bg-accent" />}
+      </span>
+      <span className="block text-sm font-medium text-fg">{title}</span>
+      <span className="mt-1 block pr-6 text-xs text-muted">{text}</span>
     </button>
   );
 }
