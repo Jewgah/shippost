@@ -12,10 +12,14 @@
  * dashboard polls. On success the MP4 becomes <draft>-o<n>.mp4, the option gets its `_Video:_` line,
  * and a queued or failed LinkedIn item for that option gets it as candidate 5. Nothing is posted.
  *
+ * A subscription usage limit with a reset time ("resets 4:15pm") sets job.json "waiting" with
+ * `retryAt` and the job keeps the lock until then, then retries (twice at most). When the job ends,
+ * it starts the oldest "queued" job.json in .videos/ (an Approve made while it ran).
+ *
  * Exit codes: 0 done · 1 failed (job.json says why) · 2 bad arguments · 3 another video job holds the lock.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -173,6 +177,7 @@ function runClaude(prompt) {
     }
     let buf = '';
     let stderr = '';
+    let raw = ''; // stdout lines that are not stream-json events (a limit message can come as plain text)
     let lastWrite = 0;
     let result = '';
     const timer = setTimeout(() => {
@@ -189,6 +194,7 @@ function runClaude(prompt) {
         try {
           ev = JSON.parse(line);
         } catch {
+          if (raw.length < 4000) raw += line + '\n';
           continue;
         }
         if (ev.type === 'result') result = String(ev.result ?? '');
@@ -210,15 +216,69 @@ function runClaude(prompt) {
       res(r);
     };
     child.on('error', (e) => end({ code: null, error: String(e.message) }));
-    child.on('close', (code, signal) => end({ code, signal, stderr, result }));
+    child.on('close', (code, signal) => end({ code, signal, stderr, result, raw: raw + buf }));
   });
 }
 
 async function main() {
   if (!lock()) {
     console.error('another video job is running');
-    process.exit(3); // the running job owns job.json: leave it alone
+    requeueSelf(); // a job.json the running job wrote (it carries a pid) is left alone
+    process.exit(3);
   }
+  try {
+    return await run();
+  } finally {
+    unlock();
+    await startNextQueued();
+  }
+}
+
+// The route wrote this job.json "running" just before spawning; losing the lock race to another
+// job would strand it as running, so it goes back to "queued" and that job's chain starts it.
+function requeueSelf() {
+  try {
+    const cur = JSON.parse(readFileSync(JOB, 'utf8'));
+    if (cur.state === 'running' && !cur.pid) writeAtomic(JOB, JSON.stringify({ draft, option, state: 'queued', queuedAt: cur.startedAt ?? Date.now() }, null, 2));
+  } catch {
+    /* no job file */
+  }
+}
+
+// When a job ends, the oldest queued job (an Approve while this one ran) starts, detached like the route does it.
+async function startNextQueued() {
+  try {
+    const { oldestQueued } = await import('../lib/videoQueue.ts');
+    const jobs = [];
+    for (const n of readdirSync(VIDEOS)) {
+      if (!n.endsWith('.job.json')) continue;
+      try {
+        jobs.push(JSON.parse(readFileSync(join(VIDEOS, n), 'utf8')));
+      } catch {
+        /* unreadable: skip */
+      }
+    }
+    const next = oldestQueued(jobs);
+    if (!next || !DRAFT_ID_RE.test(next.draft)) return;
+    const nb = join(VIDEOS, `${next.draft}-o${next.option}`);
+    writeAtomic(`${nb}.job.json`, JSON.stringify({ draft: next.draft, option: next.option, state: 'running', phase: 'starting', startedAt: Date.now() }, null, 2));
+    const out = openSync(`${nb}.log`, 'a');
+    spawn(process.execPath, ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', fileURLToPath(import.meta.url), '--draft', next.draft, '--option', String(next.option)], {
+      cwd: ROOT,
+      detached: true,
+      env: process.env,
+      stdio: ['ignore', out, out],
+    }).unref();
+    closeSync(out);
+    log(`started the next queued video: ${next.draft} option ${next.option}`);
+  } catch (e) {
+    log(`the next queued video did not start: ${e?.message ?? e}`);
+  }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function run() {
   const fail = (error) => {
     saveJob({ state: 'failed', error, finishedAt: Date.now() });
     rmSync(RENDER, { force: true });
@@ -227,7 +287,7 @@ async function main() {
     return 1;
   };
   try {
-    saveJob({ state: 'running', phase: 'starting', error: undefined });
+    saveJob({ state: 'running', phase: 'starting', error: undefined, pid: process.pid });
     if (!cfg.video?.studioDir || !cfg.engine?.claudeBin) return fail('set video.studioDir and engine.claudeBin in config.json');
     const { parseDraft, setVideoLine } = await import('../lib/draftParser.ts');
     const opt = parseDraft(readFileSync(DRAFT_FILE, 'utf8')).options.find((o) => o.n === option);
@@ -238,12 +298,27 @@ async function main() {
     } catch {
       /* no chat brief: claude picks the concept */
     }
-    rmSync(RENDER, { force: true });
-    saveJob({ phase: 'Claude is building the video in marketing-studio' });
-    const r = await runClaude(jobPrompt(opt, brief));
-    log(`claude exited ${r.code ?? r.signal ?? r.error}`);
-    if (!existsSync(RENDER)) {
-      const why = r.error || (r.signal ? `stopped (${r.signal}, 40 min limit)` : (r.result || r.stderr || '').trim().split('\n').pop() || `exit ${r.code}`);
+    const { limitRetryAt } = await import('../lib/videoQueue.ts');
+    for (let attempt = 0; ; attempt++) {
+      rmSync(RENDER, { force: true });
+      saveJob({ state: 'running', phase: 'Claude is building the video in marketing-studio', retryAt: undefined, error: undefined });
+      const r = await runClaude(jobPrompt(opt, brief));
+      log(`claude exited ${r.code ?? r.signal ?? r.error}`);
+      if (existsSync(RENDER)) break;
+      // The subscription's usage limit: every job would hit it, so this one keeps the lock (the
+      // heartbeat runs on), waits for the announced reset and tries again, at most twice.
+      const said = [r.result, r.stderr, r.raw].filter(Boolean).join('\n');
+      const retryAt = r.signal ? null : limitRetryAt(said);
+      if (retryAt && attempt < 2) {
+        const limit = said.split('\n').find((l) => /limit/i.test(l))?.trim().slice(0, 300) || 'usage limit';
+        const at = new Date(retryAt).toTimeString().slice(0, 5);
+        saveJob({ state: 'waiting', retryAt, error: limit, phase: `usage limit, retries at ${at}` });
+        log(`usage limit, waiting until ${new Date(retryAt).toISOString()}`);
+        notify('Video waiting', `Usage limit, retries at ${at}`);
+        await sleep(Math.max(0, retryAt - Date.now()));
+        continue;
+      }
+      const why = r.error || (r.signal ? `stopped (${r.signal}, 40 min limit)` : (r.result || r.stderr || r.raw || '').trim().split('\n').pop() || `exit ${r.code}`);
       return fail(`no video was rendered: ${why.slice(0, 400)}`);
     }
     const bad = probe(RENDER);
@@ -258,8 +333,6 @@ async function main() {
     return 0;
   } catch (e) {
     return fail(String(e?.message ?? e));
-  } finally {
-    unlock();
   }
 }
 

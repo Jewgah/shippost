@@ -55,6 +55,27 @@ export default function TopPicks({
   // Cards picked on this page, per option, until the item exists to hold them.
   const [picks, setPicks] = useState<Record<number, Partial<Record<CardSlot, string>>>>({});
 
+  // Video job state per option (queued, running, waiting, done, failed), for the media badges.
+  const [jobs, setJobs] = useState<Record<number, string>>({});
+  const loadJobs = useCallback(async () => {
+    const r = await fetch(`/api/video?draft=${encodeURIComponent(date)}`).catch(() => null);
+    if (r?.ok) setJobs(((await r.json()) as { jobs?: Record<number, string> }).jobs ?? {});
+  }, [date]);
+  const makingVideo = (n: number) => ["queued", "running", "waiting"].includes(jobs[n] ?? "");
+  const anyMaking = Object.values(jobs).some((st) => ["queued", "running", "waiting"].includes(st));
+  useEffect(() => {
+    loadJobs();
+  }, [loadJobs]);
+  const wasMaking = useRef(false);
+  useEffect(() => {
+    // A video just ended: re-read the drafts so a new `_Video:_` line shows as the video badge.
+    if (wasMaking.current && !anyMaking) router.refresh();
+    wasMaking.current = anyMaking;
+    if (!anyMaking) return;
+    const t = setInterval(loadJobs, 5000);
+    return () => clearInterval(t);
+  }, [anyMaking, loadJobs, router]);
+
   const move = useCallback((d: number) => setSel((s) => Math.max(0, Math.min(shown.length - 1, s + d))), [shown.length]);
 
   // Arrow keys / j k walk the list, Enter opens the full draft. Ignored while typing in a field.
@@ -99,17 +120,19 @@ export default function TopPicks({
     if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
     return j;
   };
-  // Company post + your repost, the same fields the auto-poster uses.
-  const ensureItem = async (): Promise<string> => {
+  // Company post + your repost, the same fields the auto-poster uses. `autoVideo` (Approve only,
+  // never Post now) makes the post's video when it has none; the answer says if one started.
+  const ensureItem = async (autoVideo: boolean): Promise<{ id: string; video: string | null }> => {
+    const flag = autoVideo ? { autoVideo: true } : {};
     if (item) {
       // An item queued before the cards existed gets the ones shown here, never silently the clip's.
       if (!item.pageCard || !item.authorCard) await api({ action: "cards", id: item.id, ...cardBody() });
-      if (!item.approved) await api({ action: "approve", id: item.id });
-      return item.id;
+      const j = item.approved ? null : await api({ action: "approve", id: item.id, ...flag });
+      return { id: item.id, video: j?.video ?? null };
     }
     const pageComment = companyUrl ? `More of what we build: ${companyUrl}` : "";
-    const j = await api({ date, option: active.n, mode: "company", text: active.companyPost, repost: active.repostCaption, comment: active.firstComment, pageComment, approved: true, ...cardBody() });
-    return j.item.id;
+    const j = await api({ date, option: active.n, mode: "company", text: active.companyPost, repost: active.repostCaption, comment: active.firstComment, pageComment, approved: true, ...flag, ...cardBody() });
+    return { id: j.item.id, video: j.video ?? null };
   };
   const act = async (kind: "approve" | "unapprove" | "post") => {
     setBusy(kind);
@@ -117,11 +140,16 @@ export default function TopPicks({
     try {
       if (kind === "unapprove" && item) await api({ action: "approve", id: item.id, approved: false });
       else {
-        const id = await ensureItem();
+        const { id, video } = await ensureItem(kind === "approve");
         if (kind === "post") {
           await api({ action: "trigger", id, image: "auto" });
           setMsg("Posting in the background, no window (about 7 min with a video). You'll get a notification.");
-        } else setMsg(`Approved: it goes out ${nextSlot()}.`);
+        } else {
+          const made =
+            video === "started" ? " Its video is being made now (about 20 min)." : video === "queued" ? " Its video is queued behind the one being made." : "";
+          setMsg(`Approved: it goes out ${nextSlot()}.${made}`);
+          if (video) loadJobs();
+        }
       }
       router.refresh();
     } catch (e) {
@@ -181,7 +209,7 @@ export default function TopPicks({
                     <span className="font-mono text-sm font-semibold text-accent">#{i + 1}</span>
                     <span className="truncate font-medium text-fg">{o.topic}</span>
                     <span className="ml-auto flex shrink-0 items-center gap-1">
-                      {o.video && <span className="rounded-full bg-accent/15 px-1.5 py-0.5 text-[10px] font-semibold text-accent">▶</span>}
+                      <MediaBadge kind={makingVideo(o.n) ? "making" : o.video ? "video" : rendered.includes(o.n) ? "image" : "none"} />
                       {queue.find((q) => q.option === o.n)?.approved && (
                         <span className="rounded-full bg-good/15 px-1.5 py-0.5 text-[10px] font-semibold text-good">approved</span>
                       )}
@@ -277,6 +305,19 @@ function nextSlot(): string {
     if ((c.getDay() === 2 || c.getDay() === 4) && c > d) return c.toLocaleString(undefined, { weekday: "long", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   }
   return "at the next slot";
+}
+
+const MEDIA = {
+  making: { label: "making video", cls: "bg-accent/15 text-accent animate-pulse motion-reduce:animate-none" },
+  video: { label: "video", cls: "bg-accent/15 text-accent" },
+  image: { label: "image", cls: "bg-good/15 text-good" },
+  none: { label: "no media", cls: "border border-border text-muted" },
+} as const;
+
+/** What the post would go out with: its video, a rendered image, nothing yet, or a video on the way. */
+function MediaBadge({ kind }: { kind: keyof typeof MEDIA }) {
+  const m = MEDIA[kind];
+  return <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${m.cls}`}>{m.label}</span>;
 }
 
 function Section({ label, children }: { label: string; children: React.ReactNode }) {

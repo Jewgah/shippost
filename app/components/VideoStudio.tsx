@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 type Msg = { role: "user" | "assistant"; text: string };
-type Job = { state: "running" | "done" | "failed"; phase?: string; error?: string; startedAt?: number };
+type Job = { state: "queued" | "running" | "waiting" | "done" | "failed"; phase?: string; error?: string; startedAt?: number; retryAt?: number };
 
 // One-button video for the selected post, plus a planning chat with Claude (local, on the
 // subscription) that knows the post and ends with a brief the render then follows.
@@ -18,6 +18,8 @@ export default function VideoStudio({ date, option, hasVideo }: { date: string; 
   const [err, setErr] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const wasRunning = useRef(false);
+  // Queued behind another video, or paused until the subscription's usage limit resets: still polled.
+  const active = job?.state === "running" || job?.state === "queued" || job?.state === "waiting";
 
   const load = useCallback(async () => {
     const r = await fetch(`/api/video?draft=${encodeURIComponent(date)}&option=${option}`);
@@ -28,7 +30,7 @@ export default function VideoStudio({ date, option, hasVideo }: { date: string; 
     setBrief(j.brief);
     // The draft got its `_Video:_` line: refresh so the preview plays it.
     if (wasRunning.current && j.job?.state === "done") router.refresh();
-    wasRunning.current = j.job?.state === "running";
+    wasRunning.current = ["queued", "running", "waiting"].includes(j.job?.state);
   }, [date, option, router]);
 
   useEffect(() => {
@@ -36,10 +38,10 @@ export default function VideoStudio({ date, option, hasVideo }: { date: string; 
     load();
   }, [load]);
   useEffect(() => {
-    if (job?.state !== "running") return;
+    if (!active) return;
     const t = setInterval(load, 5000);
     return () => clearInterval(t);
-  }, [job?.state, load]);
+  }, [active, load]);
   useEffect(() => endRef.current?.scrollIntoView({ block: "nearest" }), [chat.length, open]);
 
   const post = async (body: Record<string, unknown>) => {
@@ -81,6 +83,7 @@ export default function VideoStudio({ date, option, hasVideo }: { date: string; 
   };
 
   const running = job?.state === "running";
+  const retryAt = job?.state === "waiting" && job.retryAt ? new Date(job.retryAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : null;
   const mins = running && job?.startedAt ? Math.max(0, Math.round((Date.now() - job.startedAt) / 60000)) : 0;
   const btn = "cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50";
 
@@ -88,14 +91,14 @@ export default function VideoStudio({ date, option, hasVideo }: { date: string; 
     <div className="rounded-xl border border-border bg-elevated/60 p-3" aria-label="Video for this post">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-semibold text-fg">Video</span>
-        {hasVideo && !running && <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-semibold text-accent">attached</span>}
+        {hasVideo && !active && <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-semibold text-accent">attached</span>}
         {brief && <span className="rounded-full bg-good/15 px-2 py-0.5 text-[10px] font-semibold text-good">brief ready</span>}
         <div className="ml-auto flex gap-2">
           <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className={`${btn} border border-border text-muted hover:text-fg`}>
             {open ? "Hide chat" : "Plan it with AI"}
           </button>
-          <button type="button" onClick={make} disabled={running || busy !== null} className={`${btn} bg-accent text-white hover:opacity-90`}>
-            {running ? "Making…" : busy === "make" ? "Starting…" : hasVideo ? "Remake video" : "Make video"}
+          <button type="button" onClick={make} disabled={active || busy !== null} className={`${btn} bg-accent text-white hover:opacity-90`}>
+            {job?.state === "queued" ? "Queued" : job?.state === "waiting" ? "Waiting" : running ? "Making…" : busy === "make" ? "Starting…" : hasVideo ? "Remake video" : "Make video"}
           </button>
         </div>
       </div>
@@ -103,6 +106,16 @@ export default function VideoStudio({ date, option, hasVideo }: { date: string; 
       {running && (
         <p className="mt-2 text-xs text-muted" aria-live="polite">
           Rendering in the background, no window ({mins} min, up to 40). You'll get a notification. <span className="text-fg">{job?.phase}</span>
+        </p>
+      )}
+      {job?.state === "queued" && (
+        <p className="mt-2 text-xs text-muted" aria-live="polite">
+          Queued: it starts by itself when the video being made now is done.
+        </p>
+      )}
+      {job?.state === "waiting" && (
+        <p className="mt-2 text-xs text-muted" aria-live="polite">
+          Waiting for the Claude usage limit to reset, it retries by itself{retryAt ? ` at ${retryAt}` : ""}. <span className="text-fg">{job.error}</span>
         </p>
       )}
       {job?.state === "failed" && <p className="mt-2 text-xs text-red-400">Last video failed: {job.error}</p>}

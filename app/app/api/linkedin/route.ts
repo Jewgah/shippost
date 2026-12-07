@@ -12,6 +12,7 @@ import { recordPick } from "@/lib/voice";
 import { STALE_MS } from "@/lib/runLock";
 import { comfyBaseUrl } from "@/lib/comfy";
 import { spawnDetached } from "@/lib/spawnDetached";
+import { startVideo, videoBusy } from "@/lib/videoStart";
 import {
   attachVideo,
   attachVideoError,
@@ -37,6 +38,8 @@ export const dynamic = "force-dynamic";
 //  - POST {date, option, mode, text, repost} adds an item and starts its 3 image renders;
 //  - POST {action: "trigger", id, image} posts the NEXT item, and only that one;
 //  - POST {action: "cards", id, page?, author?} picks the comment cards (lib/commentCards.ts);
+//  - POST {action: "approve", id, autoVideo: true} (and an add with approved + autoVideo) also
+//    starts the option's video when it has none (lib/videoStart.ts), queued behind a running one;
 //  - GET lists the queue, and records a pick for every item that has been posted since.
 
 const validOption = (n: number) => Number.isInteger(n) && n >= 1 && n <= 20;
@@ -183,7 +186,8 @@ async function addToQueue(b: Record<string, unknown>) {
     path.join(queueDir(), `${id}.render.log`),
     { ...process.env, SHIPPOST_COMFY_URL: comfyBaseUrl() }
   );
-  return NextResponse.json({ ok: true, item });
+  const video = b.approved === true && b.autoVideo === true ? autoVideo(date, opt) : null;
+  return NextResponse.json({ ok: true, item, video });
 }
 
 /**
@@ -260,8 +264,28 @@ function approve(b: Record<string, unknown>) {
   const item = readItem(id);
   if (!item) return bad("no such queue item", 404);
   if (item.status !== "queued" && item.status !== "failed") return bad(`this post is ${item.status}`, 409);
-  writeItem({ ...item, approved: b.approved !== false });
-  return NextResponse.json({ ok: true });
+  const approving = b.approved !== false;
+  writeItem({ ...item, approved: approving });
+  let video: "started" | "queued" | null = null;
+  if (approving && b.autoVideo === true) {
+    let opt: ReturnType<typeof parseDraft>["options"][number] | undefined;
+    try {
+      opt = parseDraft(fs.readFileSync(path.join(loadConfig().resolved.draftsDir, `${item.draft}.md`), "utf8")).options.find((o) => o.n === item.option);
+    } catch {
+      /* the draft is gone: approve without a video */
+    }
+    if (opt) video = autoVideo(item.draft, opt);
+  }
+  return NextResponse.json({ ok: true, video });
+}
+
+/**
+ * The board's Approve (`autoVideo: true`) makes the post's video when it has none, so no approved
+ * post goes out bare. "Post now" never sends the flag: its post is already gone.
+ */
+function autoVideo(draft: string, opt: { n: number; video?: string }): "started" | "queued" | null {
+  if (opt.video || videoBusy(draft, opt.n)) return null;
+  return startVideo(draft, opt.n);
 }
 
 /**

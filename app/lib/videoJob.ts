@@ -61,3 +61,5 @@ export function chatSystemPrompt(post: { topic: string; text: string; why: strin
     .filter(Boolean)
     .join("\n\n");
 }
+
+export { limitRetryAt, oldestQueued } from "./videoQueue";
