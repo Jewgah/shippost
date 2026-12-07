@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getStatus, listDrafts, readDraft, renderedVisualOptions } from "@/lib/drafts";
-import { pickData } from "@/lib/voice";
+import { pickData, rejectedOptionsByDraftId } from "@/lib/voice";
 import { listQueue } from "@/lib/linkedinQueue";
 import DraftList from "@/components/DraftList";
 import GeneratePanel from "@/components/GeneratePanel";
@@ -36,6 +36,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
           date={top.date}
           options={topDraft.options}
           posted={top.postedOptions}
+          removed={rejectedOptionsByDraftId()[top.date] ?? []}
           queue={listQueue()
             .filter((q) => q.draft === top.date && q.status !== "posted")
             .map((q) => ({

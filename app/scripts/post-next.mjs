@@ -81,6 +81,20 @@ function topList() {
   return { id, options };
 }
 
+// Options Jordan removed from the board as irrelevant (the app's reject log): never posted, never asked about.
+function removed(id) {
+  try {
+    return readFileSync(join(DRAFTS, '.rejects.jsonl'), 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l))
+      .filter((e) => e.date === id)
+      .map((e) => e.option);
+  } catch {
+    return []; // no log yet
+  }
+}
+
 const posted = (items, id, n) => items.some((i) => i.draft === id && i.option === n && i.status === 'posted');
 const pendingItem = (items, id, n) => items.find((i) => i.draft === id && i.option === n && (i.status === 'queued' || i.status === 'failed'));
 
@@ -94,7 +108,8 @@ async function main() {
   await ensureServer();
   const top = topList();
   let { items } = await api('GET');
-  const next = top.options.filter((o) => !posted(items, top.id, o.n));
+  const gone = removed(top.id);
+  const next = top.options.filter((o) => !posted(items, top.id, o.n) && !gone.includes(o.n));
   if (!next.length) return notify('Top list is empty', 'Every pick is posted. Refill it with /shippost.', BASE);
   // Jordan, 2026-12-06: "nothing should automatically post without my approval". Only an item he
   // approved in the dashboard goes out; otherwise the slot only asks him.

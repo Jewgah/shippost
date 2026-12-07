@@ -15,6 +15,7 @@ export default function TopPicks({
   date,
   options,
   posted,
+  removed = [],
   queue,
   rendered,
   brandName,
@@ -28,6 +29,8 @@ export default function TopPicks({
   date: string;
   options: DraftOption[];
   posted: number[];
+  /** Options Jordan removed as irrelevant (the reject log): off the board, the bench slides in. */
+  removed?: number[];
   /** This list's queue items (queued, posting or failed), one per option at most. */
   queue: { id: string; option: number; status: string; approved: boolean; pageCard?: string | null; authorCard?: string | null }[];
   rendered: number[];
@@ -46,7 +49,7 @@ export default function TopPicks({
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const reduce = useReducedMotion();
-  const live = options.filter((o) => !posted.includes(o.n));
+  const live = options.filter((o) => !posted.includes(o.n) && !removed.includes(o.n));
   const shown = live.slice(0, limit);
   const bench = live.slice(limit);
   const [sel, setSel] = useState(() => Math.max(0, shown.findIndex((o) => o.n === pick)));
@@ -159,6 +162,29 @@ export default function TopPicks({
     }
   };
 
+  // Jordan, 2026-12-07: "some posts are irrelevant, i need a way to cancel them". Logged as a reject
+  // (it also teaches the generator to avoid the angle); the page reloads and the bench slides in.
+  // An approved item is un-approved first, so the scheduler can never post it.
+  const remove = async () => {
+    setBusy("remove");
+    setMsg(null);
+    try {
+      if (item?.approved) await api({ action: "approve", id: item.id, approved: false });
+      const r = await fetch("/api/reject", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ date, option: active.n, pillar: active.pillar, topic: active.topic }),
+      });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+      setSel((s) => Math.max(0, Math.min(s, shown.length - 2)));
+      router.refresh();
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const pickCard = async (slot: CardSlot, id: string) => {
     const n = active.n;
     setPicks((p) => ({ ...p, [n]: { ...p[n], [slot]: id } }));
@@ -251,6 +277,11 @@ export default function TopPicks({
                   <Link href={`/draft/${date}?option=${active.n}`} className="rounded-md border border-border px-2 py-1 text-xs text-muted hover:text-fg">
                     Edit
                   </Link>
+                  {item?.status !== "posting" && (
+                    <button type="button" disabled={!!busy} onClick={remove} title="Not relevant: take it off the list, the next pick slides in" className="rounded-md border border-border px-2 py-1 text-xs text-muted hover:border-red-400/60 hover:text-red-400 disabled:opacity-50">
+                      {busy === "remove" ? "…" : "Remove"}
+                    </button>
+                  )}
                   {item?.status === "posting" ? (
                     <span className="rounded-md bg-elevated px-3 py-1 text-xs text-muted">Posting…</span>
                   ) : item?.approved ? (

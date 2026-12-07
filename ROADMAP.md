@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(board): remove an irrelevant pick so the next one slides in, and the repost comment GIF retries the file input (2026-12-07)
+
+**Problem:** Some top-list picks were not relevant any more and there was no way to drop one: it kept its slot and the scheduler kept asking about it. Separately, Post now on #6 (2026-12-07) attached the GIF to the page comment but not to the comment on the repost: "Share photo" opened no file chooser in 10 s, and that timeout rejected the race before the file-input path could answer.
+
+**Solution:** A Remove button on each board pick (hidden while posting). It un-approves a queued item if needed and records the option through the existing reject log (`POST /api/reject`, `.rejects.jsonl`), which also keeps the angle out of future drafts. The board hides options listed for that draft (`rejectedOptionsByDraftId`), so the next pick moves up; `post-next.mjs` skips them too, never posting or asking about a removed pick. In the poster, `attachCard` waits for the chooser OR the file input with `Promise.any`, so one failing path no longer cancels the other.
+
+**Files changed:** app/app/page.tsx, app/components/TopPicks.tsx, app/scripts/post-next.mjs, app/scripts/linkedin-post.mjs, ROADMAP.md
+
 ## feat(video): approving a post makes its video, a usage limit waits instead of failing, media badges, the chat recovers (2026-12-07)
 
 **Problem:** An approved post with no video went out bare. On 2026-12-06 all 6 batch renders failed in under a minute with "You've hit your 5-hour limit · resets 1:30am (Asia/Jerusalem)" and each needed a manual restart. The board list only marked posts that had a video, not which ones had an image or nothing. A video chat whose `--resume` session was lost answered 502 on every message until its chat.json was removed by hand.

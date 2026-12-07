@@ -454,7 +454,11 @@ async function attachCard(page, form, image) {
     await form.locator('button[aria-label="Share photo"]').first().click();
     // The click may only render the input (LinkedIn has moved the upload behind it before).
     const viaInput = form.locator('input[type="file"]').first().waitFor({ state: 'attached', timeout: 10_000 }).then(() => 'input');
-    const how = await Promise.race([chooser.then((c) => c), viaInput]);
+    // Promise.any, not race: on the repost comment of 2026-12-07 the chooser timeout rejected the race
+    // first and the input path never got its chance.
+    const how = await Promise.any([chooser, viaInput]).catch(() => {
+      throw new Error('"Share photo" opened neither a file chooser nor a file input in 10 s');
+    });
     if (how === 'input') await form.locator('input[type="file"]').first().setInputFiles(image);
     else await how.setFiles(image);
     chooser.catch(() => {});
