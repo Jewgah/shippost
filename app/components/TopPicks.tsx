@@ -7,7 +7,7 @@ import type { DraftOption } from "@/lib/draftParser";
 import { PillarTag, ScoreBadge } from "./badges";
 import LinkedInPreview from "./LinkedInPreview";
 import VideoStudio from "./VideoStudio";
-import CommentCards, { type CardSlot, type CardTile } from "./CommentCards";
+import CommentCards, { type CardTile } from "./CommentCards";
 
 // ponytail: the "top list" is one curated draft (its options in rank order); the board shows its
 // first `limit` options not posted yet, so a published post drops off and the bench slides in.
@@ -22,7 +22,6 @@ export default function TopPicks({
   hasLogo,
   authorName = "",
   hasAvatar = false,
-  companyUrl,
   cards = [],
   defaults = {},
   pick,
@@ -34,17 +33,16 @@ export default function TopPicks({
   /** Options Jordan removed as irrelevant (the reject log): off the board, the bench slides in. */
   removed?: number[];
   /** This list's queue items (queued, posting or failed), one per option at most. */
-  queue: { id: string; option: number; status: string; approved: boolean; mode?: string; pageCard?: string | null; authorCard?: string | null }[];
+  queue: { id: string; option: number; status: string; approved: boolean; mode?: string; authorCard?: string | null }[];
   rendered: number[];
   brandName: string;
   hasLogo: boolean;
   authorName?: string;
   hasAvatar?: boolean;
-  companyUrl: string;
   /** The comment cards with a GIF (lib/commentCards.ts listCards). */
   cards?: CardTile[];
-  /** Per option: the cards it starts with (defaultCards). */
-  defaults?: Record<number, Record<CardSlot, string>>;
+  /** Per option: the card its comment starts with (defaultCards(...).author). */
+  defaults?: Record<number, string>;
   /** Option to open on (a notification links to /?pick=N). */
   pick?: number;
   limit?: number;
@@ -73,7 +71,7 @@ export default function TopPicks({
   const active = shown[Math.min(sel, shown.length - 1)];
   const listRef = useRef<HTMLUListElement>(null);
   // Cards picked on this page, per option, until the item exists to hold them.
-  const [picks, setPicks] = useState<Record<number, Partial<Record<CardSlot, string>>>>({});
+  const [picks, setPicks] = useState<Record<number, string>>({});
 
   // Video job state per option (queued, running, waiting, done, failed), for the media badges.
   const [jobs, setJobs] = useState<Record<number, string>>({});
@@ -126,16 +124,12 @@ export default function TopPicks({
   }
 
   const item = queue.find((q) => q.option === active.n);
-  const fallback = defaults[active.n] ?? { page: "hakolkal", author: "hakolkal" };
-  const chosen: Record<CardSlot, string> = {
-    page: picks[active.n]?.page ?? item?.pageCard ?? fallback.page,
-    author: picks[active.n]?.author ?? item?.authorCard ?? fallback.author,
-  };
+  const chosen = picks[active.n] ?? item?.authorCard ?? defaults[active.n] ?? "hakolkal";
   const known = (id: string) => cards.some((c) => c.id === id);
   // Only ids the board offers are sent: the API refuses anything outside the catalog.
   // Native posts go out with no first comment unless the option has a real link (section C): the
-  // viral post had none, and a card always adds one. The page card has no page post to sit on.
-  const cardBody = () => (active.firstComment && known(chosen.author) ? { author: chosen.author } : {});
+  // viral post had none, and a card always adds one.
+  const cardBody = () => (active.firstComment && known(chosen) ? { author: chosen } : {});
   const api = async (body: Record<string, unknown>) => {
     const r = await fetch("/api/linkedin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
@@ -148,7 +142,7 @@ export default function TopPicks({
     const flag = autoVideo ? { autoVideo: true } : {};
     if (item) {
       // An item queued before the cards existed gets the ones shown here, never silently the clip's.
-      if (!item.pageCard || !item.authorCard) await api({ action: "cards", id: item.id, ...cardBody() });
+      if (active.firstComment && !item.authorCard) await api({ action: "cards", id: item.id, ...cardBody() });
       // Queued before 2026-12-09 as page post + repost: move it to the profile before it can go out.
       if (item.mode !== "personal" && item.status === "queued") await api({ action: "mode", id: item.id, mode: "personal" });
       const j = item.approved ? null : await api({ action: "approve", id: item.id, ...flag });
@@ -206,13 +200,12 @@ export default function TopPicks({
     }
   };
 
-  const pickCard = async (slot: CardSlot, id: string) => {
-    const n = active.n;
-    setPicks((p) => ({ ...p, [n]: { ...p[n], [slot]: id } }));
+  const pickCard = async (id: string) => {
+    setPicks((p) => ({ ...p, [active.n]: id }));
     if (!item) return; // held, sent with Approve / Post now
     setMsg(null);
     try {
-      await api({ action: "cards", id: item.id, [slot]: id });
+      await api({ action: "cards", id: item.id, author: id });
       router.refresh();
     } catch (e) {
       setMsg((e as Error).message);
@@ -343,13 +336,10 @@ export default function TopPicks({
                 </div>
                 <div className="space-y-3">
                   <VideoStudio key={`v${active.n}`} date={date} option={active.n} hasVideo={Boolean(active.video)} hasImage={rendered.includes(active.n)} onImage={() => setMediaNonce((v) => v + 1)} topic={active.topic} visual={active.visual} />
-                  {active.repostCaption && (
-                    <Section label="Your repost">{active.repostCaption}</Section>
-                  )}
                   {!active.firstComment ? (
                     <Section label="First comment">None: posted on its own, like the post that went viral.</Section>
                   ) : cards.length > 0 ? (
-                    <CommentCards cards={cards} value={chosen} onPick={pickCard} disabled={item?.status === "posting"} />
+                    <CommentCards cards={cards} slots={["author"]} value={{ page: "", author: chosen }} onPick={(_, id) => pickCard(id)} disabled={item?.status === "posting"} />
                   ) : (
                     active.firstComment && <Section label="First comment">{active.firstComment}</Section>
                   )}

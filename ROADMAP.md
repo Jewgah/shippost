@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(board): the board is personal-only, no page comment or repost leftovers (2026-12-09)
+
+**Problem:** Posts now go out natively on the personal profile, but the dashboard board still showed a "Page comment" card picker above "Your comment" (even for a post with no first comment) and a "Your repost" caption, both company-page leftovers.
+
+**Solution:** The board shows one "Your comment" picker, only when the selected post has a first comment (section C); otherwise the existing "None: posted on its own" line. The repost section, the page card state and the unused companyUrl prop are gone. CommentCards takes an optional `slots` prop (default both rows) so the queue panel and the X channel keep working. New queue items are always mode "personal"; an existing company-mode item is switched to personal before posting, as before. The draft file format and drafts/ are untouched.
+
+**Files changed:** app/components/TopPicks.tsx, app/components/CommentCards.tsx, app/app/page.tsx, app/test/loopit-sp07-board-personal.test.ts (new), ROADMAP.md
+
 ## feat(board+replies): one permanent board, and a watcher that drafts replies to new comments (2026-12-09)
 
 **Problem:** (1) The board was "the newest `*_top<N>.md`", so a newer top file silently replaced it and hid every post on the old one (14 posts with ready videos, 09-Dec). New batches reached it only when the model chose to copy options over, renumbering as it went, while queue items, images and videos are keyed on option numbers. (2) New comments on a fresh post were only seen when the author opened the Replies page and clicked Reload, long after the hours where a reply helps reach.

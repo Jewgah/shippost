@@ -17,11 +17,14 @@ export default function CommentCards({
   value,
   onPick,
   disabled,
+  slots = ["page", "author"],
 }: {
   cards: CardTile[];
   value: Record<CardSlot, string>;
   onPick: (slot: CardSlot, id: string) => void;
   disabled?: boolean;
+  /** Which rows to show: the board offers only "author" (native posts have no page comment). */
+  slots?: CardSlot[];
 }) {
   if (cards.length === 0) return null;
   const rows: [CardSlot, string][] = [
@@ -30,7 +33,7 @@ export default function CommentCards({
   ];
   return (
     <div className="space-y-3">
-      {rows.map(([slot, label]) => {
+      {rows.filter(([slot]) => slots.includes(slot)).map(([slot, label]) => {
         const picked = cards.find((c) => c.id === value[slot]);
         return (
           <div key={slot} role="group" aria-label={label}>

@@ -49,7 +49,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
               status: q.status,
               approved: Boolean(q.approved),
               mode: q.mode,
-              pageCard: cardByGif(q.pageCard)?.id ?? null,
               authorCard: cardByGif(q.authorCard)?.id ?? null,
             }))}
           rendered={renderedVisualOptions(top.date)}
@@ -57,9 +56,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
           hasLogo={status.hasLogo}
           authorName={status.authorName}
           hasAvatar={status.hasAvatar}
-          companyUrl={status.commentLinks.companyUrl ?? ""}
           cards={listCards().map(({ id, name, host, text }) => ({ id, name, host, text }))}
-          defaults={Object.fromEntries(topDraft.options.map((o) => [o.n, defaultCards(o, "company")]))}
+          defaults={Object.fromEntries(topDraft.options.map((o) => [o.n, defaultCards(o, "personal").author]))}
           pick={pick ? Number(pick) : undefined}
         />
       )}
