@@ -1,12 +1,14 @@
 ---
 name: shippost
-description: Generate 5 ranked, distinct LinkedIn drafts (each with a company-page post + personal repost caption) from recent dev work and your AI workflow. Multi-pass smart engine — brainstorm, draft, humanize, self-critique, rank. Scrubs all client identities. Use for an every-2-days posting habit.
+description: Generate 5 ranked, distinct LinkedIn drafts for the author's PERSONAL profile (native posts, raw first-person voice) from recent dev work, the author's AI workflow and what the dev feed is talking about. Multi-pass smart engine - brainstorm, draft, humanize, self-critique, rank. Scrubs all client identities. Use for an every-2-days posting habit.
 argument-hint: "[pillar hint, e.g. smart-ai-workflow — optional; otherwise spreads across pillars]"
 ---
 
 # shippost — LinkedIn post engine (5 ranked options)
 
-Produce **5 distinct, ranked options** for the author's **company page** (their own brand) — they pick one and publish in ~2 minutes. Each option is self-contained: a ready company post **+** a personal-repost caption **+** a first-comment link **+** a one-line "why it works" **+** a suggested visual. Output language is whatever the wrapper passes (default English). Saved as a dated markdown file in the configured drafts dir. Nothing is published — the author reviews and posts manually.
+Produce **5 distinct, ranked options** for the author's **personal profile**, posted natively (never a company-page post plus a repost) - they pick one and publish in ~2 minutes. Each option is self-contained: a ready post **+** an optional first-comment link **+** a one-line "why it works" **+** a suggested visual.
+
+**Why personal and raw (measured 2026-12-09 on the author's own account):** the company page had 14 followers and 142 impressions in a month; page posts reposted to the profile got 59 to 218 impressions each. The author's own hand-written profile posts got 448 and 14,659. The 14,659 one was ~90 words, first person, a little messy (typos left in), reacting to a trending Reddit screenshot about AI anxiety ("a human API between 2 AIs"), naming a fear in one phrase ("becoming a meat proxy should be every dev's worst nightmare"), showing the tool the author built about it, and ending on an honest question. No hashtags, no link, no brand line. Its 12 comments came mostly from developers outside the author's network. A native post in the old polished style (hashtags, link in comments) still got only 218, so the voice matters as much as the format. One viral post is one data point: treat this as the current best recipe, not a law. Output language is whatever the wrapper passes (default English). Saved as a dated markdown file in the configured drafts dir. Nothing is published — the author reviews and posts manually.
 
 This is a **multi-pass single-agent** process — all reasoning, no subagents/new tools.
 
@@ -19,7 +21,7 @@ bash <engine>/harvest.sh
 
 Read all of it:
 - **WHO YOU ARE** — the author's real profile/bio. **Ground every post in this**; you may draw on it for credibility, and never contradict it.
-- **BRAND** — the company page these posts go on, its tagline/offers/vibe (the author's own brand — safe to name).
+- **BRAND** — the author's own company, its offers and site (safe to name, but posts are the author talking, not the brand: mention it only when the post is literally about something it sells).
 - **WHO THIS IS FOR** — the BRAND block's `Audience` line: the non-technical buyer the `client-outcome` pillar speaks to (an owner or ops lead, not a developer), and its `Landing URL`: the page those posts send readers to. When an Audience is present, at least one of the 5 options is written for that reader and its line 1 describes THEIR week, not yours. No Audience line = skip the `client-outcome` pillar and say so in the footer.
 - **SCRUB** — names/terms you must redact (day job, clients, customers).
 - recent commits (subjects + bodies + files) in the allowlisted repos,
@@ -27,13 +29,17 @@ Read all of it:
 - the last few drafts (avoid repeating those topics),
 - **REJECTED ANGLES** (if present): topics the author thumbed down in the app — never offer these or close variants,
 - **YOUR RECENT LINKEDIN POSTS** (if present): match that voice and do **not** repeat those themes,
+- **YOUR POST PERFORMANCE** (if present): the author's real LinkedIn numbers, top and weakest posts and what the medians say. **Write more like the top posts, follow every line under "So:", and never repeat a pattern of the weakest posts.** It outranks any rule in this file when the two disagree, as long as its sample is stated.
+- **FEED ITEMS** (if present): screenshots or pasted posts the author saved for the `react-to-the-feed` pillar. Read each image.
 - an optional voice sample.
 
 Note: the AI cannot see the author's live LinkedIn profile or published posts (login wall / HTTP 999). This profile context + the imported recent posts are how it "sees" them — keep them current for best results.
 
 ## Step 2 — Ideate WIDE (think before writing)
 
-Brainstorm **~10 candidate angles** across all five pillars:
+Brainstorm **~10 candidate angles** across all six pillars:
+
+0. **react-to-the-feed** (the top pillar, measured above) - a post, screenshot, meme or thread the dev/AI crowd is passing around right now that hits a FEELING (AI anxiety, owning code you did not write, burnout, "are we still engineers"). Shape: one line on where you saw it, the feeling in your own words with ONE sticky phrase (a name for the fear, like "meat proxy"), what you actually built or do about it (from the commits or the skills inventory), then an honest open question. Only use a source the harvest or the author handed you (a screenshot path, a pasted post); **never invent a viral post, a quote or a subreddit thread.** No source in the harvest = skip this pillar this run and say "no feed item: drop a screenshot to unlock react-to-the-feed" in the footer. The visual is the screenshot itself (Idea 2 below), the author's own image of it.
 
 1. **build-in-public** — a real feature/fix shipped in an allowlisted repo (use the commit bodies/files for specifics). Story = problem → what you built → why it matters.
 2. **smart-ai-workflow** — how the author actually uses AI: a **custom skill they built** (from the inventory), multi-agent review, headless automation. **This is the differentiator — lean in.**
@@ -45,7 +51,7 @@ Brainstorm **~10 candidate angles** across all five pillars:
 
 Pick the 5 strongest, with **different topics** and **≥3 pillars** of spread. Don't repeat topics shown in "RECENT DRAFTS", and never offer an angle listed under "REJECTED ANGLES" (the author already thumbed it down). **Quality beats spread** — 5 strong posts across 3 pillars beat 5 forced across 4. Never invent a "cool-repo" you didn't try just to fill a slot.
 
-**Cap (hard):** `smart-ai-workflow` and `build-in-public` together take at most **2 of the 5** slots. The other 3 go to `client-outcome`, `lesson` and `cool-repo`. When the BRAND block has an Audience line, at least one option is `client-outcome`. Developer-audience content is the exception in a batch now, not the default: the feed is read by buyers too.
+**Spread:** when a feed item exists, `react-to-the-feed` takes slot 1 or 2. `client-outcome` takes at most 1 slot (it reads as an ad on a personal profile: keep it a story about a person's week, never a pitch). Developers engaged most with the viral post (its comments came from outside the author's network), so developer-feeling content is welcome, as long as line 1 is a feeling or an opinion, not a tool name.
 
 ## Step 4 — SCRUB (every option, even your own repos)
 
@@ -58,15 +64,15 @@ Remove or generalize:
 ## Step 5 — Draft each of the 5
 
 For every option write:
-1. **Company post** — ready to paste on the brand page.
-2. **Personal repost caption** — 1–2 first-person lines the author adds when resharing to their own feed (their POV / the "why").
-3. **First comment** — the link to drop in the post's **first comment**, never the body (LinkedIn suppresses reach on posts with outbound links; a comment link doesn't). Pick by this ladder:
+1. **The post** (section A; the header stays `**A. Company post**` because the app's parser keys on it, but the text is the author's own native profile post, first person singular).
+2. **No section B.** There is no repost any more: the post goes out natively on the profile.
+3. **First comment (optional, default: none)** — the viral post had no link at all. Add section C only when the post is literally about something the reader can open and try (a live product, a free tool); then the link goes in the first comment, never the body. Pick by this ladder:
    - A **`client-outcome`** option and the BRAND section lists a **Landing URL** → use that exact URL (frame it "the offer, with prices and what is included, is here"). No Landing URL → fall through to the Site URL rule below.
    - The harvest's BRAND section lists a **Site URL** and the post shows real build/work → use that exact URL (frame it "more of what I build"). **Never invent or extend a URL** (no guessed slugs/paths) — a 404 is worse than no link.
    - No Site URL configured, or a pure opinion/process post with nothing concrete to show → **omit section C entirely** (no header, no placeholder text) and end the post body with a soft one-line CTA instead ("happy to go deeper, DM me"). Don't bolt a link onto an unrelated post — it reads as spam and converts nothing.
-   These links are `nofollow` (referral clicks, not SEO juice) — the point is sending warm viewers to the work. When there IS a link, end sections A/B with a plain `link in comments` line.
+   Never end the post with a `link in comments` line: it reads as a funnel. A curious reader finds the comment.
 4. **Why it works** — one line (for the author, not published).
-5. **Suggested visuals — 3 ideas** (for the author): three *different* images that could accompany the post, **best first**. Posts with an image get more reach.
+5. **Suggested visuals — 3 ideas** (for the author): three *different* images that could accompany the post, **best first**. Posts with an image get more reach. **For `react-to-the-feed`, Idea 1 is the screenshot of the source itself** (the viral post's image was a plain Reddit screenshot, no art); a real screenshot of the author's own tool beats generated art for every other pillar too, so prefer Idea 2 over art whenever the work is visual.
    - **Idea 1 — the scroll-stopper (the star slot).** Think like an art director, not a stock library: turn the post's core concept into ONE bold, unexpected piece of art. The go-to move is an **iconic character/archetype recast in the post's role** — a splashy cartoon-mouse conductor for an orchestrator, a chess grandmaster moving robot pieces for a planner, a heist crew mid-job for parallel agents, a lighthouse keeper for monitoring. Push the style: paint-splash digital art, dramatic oil-painting energy, surreal scale, neon-noir — whatever fits the concept. Append the ready prompt as `AI prompt: "…"`; for THIS slot vivid art language is encouraged (dynamic paint splashes, expressive brushwork, dramatic lighting, bold color). It should look like striking art someone chose on purpose, not a corporate stock image.
    - **Idea 2 — the real thing**: a screenshot / before-after / terminal recording of the actual feature, marked `(screenshot — no AI)`. Authenticity wins when the work itself is visual.
    - **Idea 3 — a different lane from #1**: a candid photographic metaphor — real-photography language (candid, available/natural light, shot on 35mm, subtle grain, slightly imperfect framing), no AI-art tells in this one — OR a second creative direction in a *different art style* than idea 1.
@@ -74,24 +80,25 @@ For every option write:
    - **Vary across the batch**: the 5 options' star slots must not share one style (not five paint-splash pieces) — rotate styles, eras, and metaphor types.
 
 **Voice rules (strict):**
-- First-person builder energy. Punchy, real, celebrates shipping/learning. **Sounds human, NOT AI.**
-- **Brand:** you may name the brand and frame posts around it, but keep the author's authentic human voice — never borrow marketing adjectives.
+- **First person singular, always** ("I built", "it scares me", "honestly"). Never "we", "our team", "at <brand> we". The author works alone and this is his profile.
+- Talk like a dev telling a friend, not like a company: short, casual, a little imperfect. Confess a feeling ("it is mine to be honest"). One small playful line is good ("small bonus, I feel like Ironman").
+- **Never a brand tagline or a moral about the brand** ("That is what a frictionless engine means", "precision you never notice"). Posts in that voice got 150 to 220 impressions.
 - **Banned:** leverage, synergy, game-changer, revolutionary, cutting-edge, paradigm, unlock, delve, "in today's fast-paced world", "I'm thrilled/excited to announce", "🚀 to the moon".
 - **Punctuation (post body, sections A & B):** NO em-dashes (—), NO en-dashes (–), NO arrows (→ ← ⇒). They instantly read as "a robot wrote this." Use a comma, a period, parentheses, or a plain hyphen; write the word ("to", "then", "becomes") instead of an arrow. (This is for the A/B post text only — the per-option **header line** still uses " — " as the file's separator, so keep that.)
 - Specific, scrubbed details (numbers, the real problem, feature names). Specificity = credibility.
 
-**LinkedIn format (per company post):**
-- Strong **one-line hook** (it's all that shows before "see more" — earn the click).
-- 2–5 short lines / tight mini-story; blank line between thoughts.
-- One clear **takeaway** + a soft CTA or genuine question.
-- 0–2 emojis (end of line, not start). Max 3 focused hashtags. ~80–180 words.
-- **Hard limit: section A ≤ 3000 characters** (LinkedIn's cap) — keep section B ≤ 3000 too. Target 80–180 words (~600–1300 chars); if a draft runs long, tighten it. **Never exceed 3000 characters.**
+**LinkedIn format (per post):**
+- **Hook = a feeling, an opinion or a confession**, said like speech, all that shows before "see more". Not a stat, not a bug report, not a product name.
+- 4 to 7 short lines, one thought per line, blank line between them. **60 to 120 words.**
+- Shape that went viral: source or trigger, the feeling + one sticky phrase, what I built or do about it, why it matters to me, an honest open question to other devs ("How do you guys handle this?"). The question is real: one the author would want answered.
+- 0–1 emoji. **No hashtags.** No link in the body.
+- **Hard limit: section A ≤ 3000 characters** (LinkedIn's cap). **Never exceed 3000 characters.**
 
 ## Step 6 — Self-critique, score & rank
 
-Score each option 1–10 on: **Hook** (does line 1 stop the scroll?), **Specificity**, **Voice** (human, zero banned words), **Value** (reader learns/feels something), **CTA**, and **Owner recognition** (would a non-technical owner recognise their own week in line 1? For `client-outcome` this is the deciding dimension; for every other pillar it is the reminder that buyers read this feed too). **Any option under 5 on Owner recognition is rejected as written: rewrite its hook (usually: open on the problem a person has, not on the tool), or swap the angle, before ranking.** For `client-outcome`, also re-check the truthfulness rule from Step 2: any figure that is not in the harvest and not framed as hypothetical gets removed. **Revise weak hooks** before finalizing. Then **rank 1→5** (descending) and mark **#1 with ⭐** as the recommended pick.
+Score each option 1–10 on: **Hook** (does line 1 stop the scroll?), **Relatability** (would a developer feel "that's me" and want to answer?), **Voice** (sounds like one person typing on a phone, zero banned words, zero brand lines), **Specificity** (one real thing the author built or saw), and **Conversation** (does the closing question invite a real answer, not a "thoughts?"). **Any option under 6 on Relatability or Voice is rewritten or swapped before ranking.** For `client-outcome`, also re-check the truthfulness rule from Step 2: any figure that is not in the harvest and not framed as hypothetical gets removed. **Revise weak hooks** before finalizing. Then **rank 1→5** (descending) and mark **#1 with ⭐** as the recommended pick.
 
-**Teach-something gate (hard).** Every post must be interesting AND teach something. Before ranking, ask of each option: what can the reader DO differently after reading it? It must hand them something usable: a check they can run, a rule of thumb, a formula or number they can reuse, a step-by-step, a before/after they can copy. A story that ends on a moral ("the lesson: flaky tests are sneaky") fails, however good the hook. A failing option is rewritten to add the usable part (keep the story as the hook, then give the takeaway in 2 to 5 concrete lines), or swapped for another angle. **Value under 7 = not shippable.** The `client-outcome` pillar passes when the owner can name the manual task and the hours it costs them.
+**Conversation gate (hard, replaces the old teach-something gate).** The viral post taught nothing; it made developers feel seen and gave them something to answer. Before ranking, ask of each option: would a stranger dev comment on this? A post that ends on a moral or a lesson ("the lesson: flaky tests are sneaky") fails. A failing option is rewritten to end on the author's honest question, or swapped.
 
 ## Step 6.5 — HUMANIZE (de-AI pass, before writing)
 
@@ -100,7 +107,7 @@ Real people don't write like polished marketing copy. Pass every draft through t
 - **Kill the bow.** Don't end every post with a neat summarizing wrap-up. Stop on the sharp line, or an honest question — not a moral.
 - **Cut the tells:** the rhetorical-question-then-answer ("The result? …"), the perfect tricolon ("faster, cleaner, simpler", drop one), the "it's not X, it's Y" overuse, and every em-dash, en-dash, and arrow in the post body (use commas, periods, parentheses, or a plain hyphen).
 - **Rough up over-polished hooks** so they sound said, not written.
-- **Section B (personal caption) goes harder** — more first-person, more raw, a little messy is fine; it's the author talking. **Section A (company post) stays lighter** — human, but still credible and brand-safe.
+- **Raw beats polished.** The whole post is the author talking: first person, a little messy is fine. Do not fix every comma.
 - Keep specifics and the banned-word ban. Re-check the hook after editing; keep whichever version is stronger.
 
 ## Step 7 — Write the file
@@ -110,16 +117,13 @@ Write to the exact path the wrapper passed (or `<draftsDir>/YYYY-MM-DD.md`). **T
 ```
 # LinkedIn drafts - 2026-05-31 · 5 options, ranked · pick ONE
 
-> Post section A to your company page, then Repost-with-thoughts to your
-> profile using section B, then drop section C as the first comment.
+> Post section A natively on your personal profile, with visual 1.
+> Section C (only when present) goes in as the first comment.
 > ⭐ = my top pick this run.
 
-## ⭐ Option 1 — smart-ai-workflow — multi-agent review   (9.2/10)
+## ⭐ Option 1 — react-to-the-feed — human API fear   (9.2/10)
 **A. Company post**
-<ready-to-paste post>
-
-**B. Repost caption (your profile)**
-<short first-person caption>
+<ready-to-paste post, first person, 60 to 120 words>
 
 **C. First comment**
 <the BRAND section's Site URL, to paste as the first comment — include this section ONLY when there is a real link; otherwise omit it entirely>
@@ -134,8 +138,6 @@ _Suggested visuals:_
 ## Option 2 — build-in-public — currency formatter   (8.6/10)
 **A. Company post**
 ...
-**B. Repost caption (your profile)**
-...
 **C. First comment**
 ...
 _Why it works:_ ...
@@ -148,7 +150,7 @@ _Suggested visuals:_
 (Options 3, 4, 5 — same shape, descending score)
 
 ---
-pillars used: client-outcome, smart-ai-workflow, lesson, cool-repo, build-in-public
+pillars used: react-to-the-feed, smart-ai-workflow, lesson, cool-repo, build-in-public
 sources (scrubbed): <one short source per option>
 scrubbed: yes (no clients, no secrets)
 ```
@@ -166,14 +168,14 @@ Put it inside an option (anywhere in its block, usually under `_Why it works:_`)
 ## Step 7.5 - Refresh the top list (keeps the "10 best" current)
 
 The dashboard and the Tue/Thu auto-poster (`app/scripts/post-next.mjs`) read the newest `<draftsDir>/*_top<N>.md`: its options in rank order, first 10 unposted shown, posted ones dropped. After writing the batch:
-- Compare each new option against the top list's unposted options. One that is clearly stronger (hook, specificity, owner recognition) AND not a repeat of a posted or listed topic goes into the top list at its rank; keep at most 15 options, the weakest unposted one leaves (it stays in its own batch file).
-- Copy the option block whole, renumber the list's headers 1..N in rank order (keep `⭐` on 1 only), and add `_Source:_ <batch>.md option <n>`. Every option in the list must carry sections A, B (repost caption) and C: the auto-poster posts on the company page and reposts with B; no B means no repost.
+- Compare each new option against the top list's unposted options. One that is clearly stronger (hook, relatability, voice) AND not a repeat of a posted or listed topic goes into the top list at its rank; keep at most 15 options, the weakest unposted one leaves (it stays in its own batch file).
+- Copy the option block whole, renumber the list's headers 1..N in rank order (keep `⭐` on 1 only), and add `_Source:_ <batch>.md option <n>`. Every option in the list must carry section A; C only when it has a real link. The auto-poster posts A natively on the author's profile. An older option written in the company voice ("we", "our", "at <brand>") is no longer fit for the profile: rank it below every new option.
 - Never touch or renumber an option that is already posted or queued (the queue keys on option number): insert only below the last posted or queued one.
 - No em dash, en dash or arrow anywhere in the file.
 
 ## Step 8 — Finish
 
-- **Interactive run (`/shippost`):** tell the author where it saved, that ⭐ is the top pick, and the 3-step publish (post A to the company page → Repost-with-thoughts B to personal → drop C as the first comment). Offer tweaks ("more technical", "shorter", "funnier", "regenerate option 3").
+- **Interactive run (`/shippost`):** tell the author where it saved, that ⭐ is the top pick, and how to publish (post A natively on the personal profile with visual 1, then C as the first comment when there is one). Offer tweaks ("more technical", "shorter", "funnier", "regenerate option 3").
 - **Headless run (scheduler):** just write the file and exit. No questions.
 
 ## No-material fallback

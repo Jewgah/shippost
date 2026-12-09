@@ -211,6 +211,21 @@ else
   print_corpus "$RECENT_POSTS" "YOUR RECENT LINKEDIN POSTS — match this voice AND do not repeat these themes"
 fi
 
+# ---------- FEED ITEMS: screenshots/text the author dropped for react-to-the-feed ----------
+# ponytail: newest 5 files in <draftsDir>/feed/, the author curates; no scraping (Reddit anon JSON is 403).
+FEED_DIR="$BOOST_DIR/feed"
+if [ -d "$FEED_DIR" ] && [ -n "$(ls -A "$FEED_DIR" 2>/dev/null)" ]; then
+  echo
+  echo "### FEED ITEMS - trending posts the author saved for the react-to-the-feed pillar (Read each image; .txt/.md are pasted posts)"
+  ls -t "$FEED_DIR" | head -5 | while IFS= read -r f; do echo "  $FEED_DIR/$f"; done
+fi
+
+# ---------- POST PERFORMANCE: real LinkedIn numbers (app/scripts/linkedin-stats.mjs) ----------
+if [ -f "$BOOST_DIR/.linkedin/stats.md" ]; then
+  echo
+  cat "$BOOST_DIR/.linkedin/stats.md"
+fi
+
 # ---------- VOICE SAMPLE (optional) ----------
 if [ -f "$VOICE_SAMPLE" ]; then
   echo

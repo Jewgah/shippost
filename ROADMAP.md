@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(linkedin): native profile posts, a raw-voice drafting recipe, and post stats with insights (2026-12-09)
+
+**Problem:** Automated posts got 34 to 218 impressions while a hand-written profile post got 14,659. Measured live on LinkedIn: the company page has 14 followers and 142 impressions in 30 days, and every shippost post was a page post plus a repost. Nothing in shippost tracked how posts did, so the engine never learned.
+
+**Solution:** Approving a pick now posts it natively on the author's profile (an item still queued in company mode is switched first). engine/SKILL.md is rewritten around what went viral: first person, 60 to 120 words, a feeling or opinion as the hook, one sticky phrase, what I built, an honest closing question; no hashtags, no link line, no brand tagline; a new react-to-the-feed pillar fed by screenshots dropped in `<draftsDir>/feed/`. New `app/scripts/linkedin-stats.mjs` reads every own post's impressions, reactions, comments and reposts headless (same profile as the poster), and `stats-insights.mjs` turns them into a quick summary, insights (medians, n shown, style compared among native posts only and only from 6 of them) and suggestions. They land in `stats.md`, which the harvest feeds to the engine, and in a new /stats page with a Refresh button. post-next refreshes stats before each slot, and the 3-day reminder now shows the quick summary.
+
+**Files changed:** app/scripts/linkedin-stats.mjs (new), app/scripts/stats-insights.mjs (new), app/test/statsInsights.test.ts (new), app/lib/stats.ts (new), app/app/api/stats/route.ts (new), app/app/stats/page.tsx (new), app/components/RefreshStats.tsx (new), app/components/TopBar.tsx, app/components/TopPicks.tsx, app/app/page.tsx, app/scripts/post-next.mjs, engine/SKILL.md, engine/harvest.sh, ROADMAP.md
+
 ## fix(notify): clicking a shippost notification opens the dashboard again (2026-12-09)
 
 **Problem:** Clicking a shippost notification did nothing visible. The click opened http://localhost:3030, but the dev server started by the 9:00 job was no longer running by the time Jordan clicked it, and a plain `open` reused a Chrome window on another desktop.

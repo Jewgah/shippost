@@ -1,0 +1,87 @@
+import Link from "next/link";
+import { readStats } from "@/lib/stats";
+import RefreshStats from "@/components/RefreshStats";
+
+export const dynamic = "force-dynamic";
+
+const fmt = (n: number) => n.toLocaleString("en-US");
+
+export default function StatsPage() {
+  const { stats, error } = readStats();
+  const s = stats?.analysis.summary;
+  const max = Math.max(1, ...(stats?.posts.map((p) => p.impressions) ?? [1]));
+  return (
+    <div className="mx-auto max-w-4xl">
+      <Link href="/" className="text-sm text-muted hover:text-accent">
+        ← back
+      </Link>
+      <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-fg">How it goes</h1>
+          <p className="mt-1 text-sm text-muted">
+            Your LinkedIn posts, read {stats ? new Date(stats.fetchedAt).toLocaleString() : "never"}. The insights also feed the next drafts.
+          </p>
+        </div>
+        <RefreshStats fetchedAt={stats?.fetchedAt ?? null} />
+      </div>
+      {error && <p className="mt-4 rounded-lg border border-red-500/40 p-3 text-sm text-red-500">Last read failed: {error}</p>}
+      {!stats || !s ? (
+        <p className="mt-8 text-muted">No stats yet. Press Refresh stats.</p>
+      ) : (
+        <>
+          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {[
+              ["Posts, last 30 days", fmt(s.last30.posts)],
+              ["Median impressions", `${fmt(s.last30.median)}${s.prev30.posts ? ` (was ${fmt(s.prev30.median)})` : ""}`],
+              ["Engagement rate", `${s.last30.engagementRate}%`],
+              ["Best post ever", s.best ? fmt(s.best.impressions) : "-"],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-xl border border-border p-4">
+                <div className="text-xs text-muted">{label}</div>
+                <div className="mt-1 font-mono text-lg text-fg">{value}</div>
+              </div>
+            ))}
+          </div>
+
+          <section className="mt-8">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Insights</h2>
+            <ul className="mt-2 space-y-1 text-sm text-fg">
+              {stats.analysis.insights.map((l) => <li key={l}>{l}</li>)}
+              {!stats.analysis.insights.length && <li className="text-muted">Not enough posts to compare yet.</li>}
+            </ul>
+            {stats.analysis.suggestions.length > 0 && (
+              <>
+                <h2 className="mt-5 text-sm font-semibold uppercase tracking-wide text-muted">Do next</h2>
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-fg">
+                  {stats.analysis.suggestions.map((l) => <li key={l}>{l}</li>)}
+                </ul>
+              </>
+            )}
+          </section>
+
+          <section className="mt-8">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Posts</h2>
+            <ul className="mt-2 divide-y divide-border">
+              {stats.posts.map((p) => (
+                <li key={p.urn} className="py-3">
+                  <div className="flex items-baseline justify-between gap-4">
+                    <a href={`https://www.linkedin.com/feed/update/${p.urn}/`} target="_blank" rel="noreferrer" className="line-clamp-1 text-sm text-fg hover:text-accent">
+                      {p.text.split("\n")[0] || "(no text)"}
+                    </a>
+                    <span className="shrink-0 font-mono text-sm text-fg">{fmt(p.impressions)}</span>
+                  </div>
+                  <div className="mt-1 h-1.5 rounded bg-border">
+                    <div className={`h-1.5 rounded ${p.kind === "native" ? "bg-accent" : "bg-muted"}`} style={{ width: `${Math.max(1, (p.impressions / max) * 100)}%` }} />
+                  </div>
+                  <div className="mt-1 text-xs text-muted">
+                    {p.date.slice(0, 10)} · {p.kind === "native" ? "native" : "page share"} · {p.reactions} reactions · {p.comments} comments · {p.reposts} reposts
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}

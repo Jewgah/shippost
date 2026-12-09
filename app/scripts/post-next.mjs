@@ -17,6 +17,7 @@ import { existsSync, readdirSync, readFileSync, openSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { quickLine } from './stats-insights.mjs';
 
 const APP = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ROOT = resolve(APP, '..');
@@ -105,10 +106,26 @@ function notify(subtitle, message, url) {
   if (r.status !== 0) log(`notification not shown (terminal-notifier: ${r.error?.message ?? r.status})`);
 }
 
+// Fresh LinkedIn numbers before each slot: the next drafts read them (harvest) and the reminder
+// shows the quick line. Best effort, sequential, so it never holds the browser profile while posting.
+function refreshStats() {
+  const r = spawnSync(process.execPath, [join(APP, 'scripts', 'linkedin-stats.mjs')], { encoding: 'utf8', timeout: 180_000 });
+  log(r.status === 0 ? r.stdout.trim() : `stats not refreshed (exit ${r.status}): ${(r.stderr || '').trim().split('\n')[0]}`);
+  try {
+    return JSON.parse(readFileSync(join(DRAFTS, '.linkedin', 'stats.json'), 'utf8')).analysis;
+  } catch {
+    return null;
+  }
+}
+
 async function main() {
   await ensureServer();
+  const stats = dryRun ? null : refreshStats();
   // Jordan, 2026-12-07: a nudge every 3 days (launchd com.jordanperez.shippost-remind) back to the app.
-  if (process.argv.includes('--remind')) return notify('Time to check your posts', 'Open shippost: approve, remove or post a pick.', BASE);
+  if (process.argv.includes('--remind')) {
+    if (!stats) return notify('Time to check your posts', 'Open shippost: approve, remove or post a pick.', BASE);
+    return notify('How your posts are doing', `${quickLine(stats)} Open the stats.`, `${BASE}/stats`);
+  }
   const top = topList();
   let { items } = await api('GET');
   const gone = removed(top.id);

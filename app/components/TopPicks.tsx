@@ -32,7 +32,7 @@ export default function TopPicks({
   /** Options Jordan removed as irrelevant (the reject log): off the board, the bench slides in. */
   removed?: number[];
   /** This list's queue items (queued, posting or failed), one per option at most. */
-  queue: { id: string; option: number; status: string; approved: boolean; pageCard?: string | null; authorCard?: string | null }[];
+  queue: { id: string; option: number; status: string; approved: boolean; mode?: string; pageCard?: string | null; authorCard?: string | null }[];
   rendered: number[];
   brandName: string;
   hasLogo: boolean;
@@ -123,18 +123,20 @@ export default function TopPicks({
     if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
     return j;
   };
-  // Company post + your repost, the same fields the auto-poster uses. `autoVideo` (Approve only,
+  // A native post on your profile, the same fields the auto-poster uses. `autoVideo` (Approve only,
   // never Post now) makes the post's video when it has none; the answer says if one started.
   const ensureItem = async (autoVideo: boolean): Promise<{ id: string; video: string | null }> => {
     const flag = autoVideo ? { autoVideo: true } : {};
     if (item) {
       // An item queued before the cards existed gets the ones shown here, never silently the clip's.
       if (!item.pageCard || !item.authorCard) await api({ action: "cards", id: item.id, ...cardBody() });
+      // Queued before 2026-12-09 as page post + repost: move it to the profile before it can go out.
+      if (item.mode !== "personal" && item.status === "queued") await api({ action: "mode", id: item.id, mode: "personal" });
       const j = item.approved ? null : await api({ action: "approve", id: item.id, ...flag });
       return { id: item.id, video: j?.video ?? null };
     }
-    const pageComment = companyUrl ? `More of what we build: ${companyUrl}` : "";
-    const j = await api({ date, option: active.n, mode: "company", text: active.companyPost, repost: active.repostCaption, comment: active.firstComment, pageComment, approved: true, ...flag, ...cardBody() });
+    // Native on the author's profile (2026-12-09 audit: the page had 14 followers; native posts reached 10 to 70x more).
+    const j = await api({ date, option: active.n, mode: "personal", text: active.companyPost, comment: active.firstComment, approved: true, ...flag, ...cardBody() });
     return { id: j.item.id, video: j.video ?? null };
   };
   const act = async (kind: "approve" | "unapprove" | "post") => {

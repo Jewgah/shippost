@@ -44,6 +44,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
               option: q.option,
               status: q.status,
               approved: Boolean(q.approved),
+              mode: q.mode,
               pageCard: cardByGif(q.pageCard)?.id ?? null,
               authorCard: cardByGif(q.authorCard)?.id ?? null,
             }))}
