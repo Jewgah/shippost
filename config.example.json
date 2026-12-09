@@ -39,6 +39,11 @@
     "recentPostsMax": 12
   },
 
+  "feed": {
+    "_help": "Optional. keywords REPLACES the built-in dev/AI list used to pick Hacker News front-page titles (whole words, case-insensitive). Leave empty to use the built-in list.",
+    "keywords": []
+  },
+
   "output": {
     "draftsDir": "~/Downloads/shippost-drafts",
     "recentPostsFile": "recent-posts.md",

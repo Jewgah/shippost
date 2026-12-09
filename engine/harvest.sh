@@ -214,6 +214,11 @@ fi
 # ---------- FEED ITEMS: screenshots/text the author dropped for react-to-the-feed ----------
 # ponytail: newest 5 files in <draftsDir>/feed/, the author curates; no scraping (Reddit anon JSON is 403).
 FEED_DIR="$BOOST_DIR/feed"
+# Today's Hacker News front page (dev/AI titles) lands in feed/hn-<date>.md. Fail-soft: offline, API
+# down or slow (the script gives up after 10 s) just leaves the existing feed files as they are.
+if command -v node >/dev/null 2>&1; then
+  node "$SELF_DIR/../app/scripts/feed-scan.mjs" >/dev/null 2>&1 || true
+fi
 if [ -d "$FEED_DIR" ] && [ -n "$(ls -A "$FEED_DIR" 2>/dev/null)" ]; then
   echo
   echo "### FEED ITEMS - trending posts the author saved for the react-to-the-feed pillar (Read each image; .txt/.md are pasted posts)"

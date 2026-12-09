@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(feed): scan the Hacker News front page for the react-to-the-feed pillar (2026-12-10)
+
+**Problem:** The react-to-the-feed pillar was the top performer but only had material when the author pasted a screenshot by hand, so most runs skipped it.
+
+**Solution:** New app/scripts/feed-scan.mjs reads the first 30 ids of the Hacker News public API front page, fetches those items concurrently under ONE 10 s budget (a single AbortSignal shared by every request), keeps stories whose title matches a whole-word, case-insensitive dev/AI keyword list (config feed.keywords replaces the built-in list), takes the 5 with the most points and writes <draftsDir>/feed/hn-<date>.md (rewritten if run twice the same day). Titles are flattened to one line and the file says the author has not read the articles. engine/harvest.sh runs it before the FEED ITEMS section, fail-soft: offline, API down or slow leaves the existing feed files alone. SKILL.md lets a react-to-the-feed post react to an HN item by title only, never claiming the article was read. The API base can be overridden with SHIPPOST_HN_API (used by tests).
+
+**Files changed:** app/scripts/feed-scan.mjs (new), app/test/feedScan.test.ts (new), app/test/loopit-sp03-feed-scan.test.ts (new), app/test/loopit-sp03-harvest-feed.test.ts (new), engine/harvest.sh, engine/SKILL.md, config.example.json, ROADMAP.md
+
 ## feat(stats): score check, compare each post's predicted score with its real impressions (2026-12-10)
 
 **Problem:** The drafting engine ranks options with a score out of 10, but nothing checked whether a high score really meant more reach, so a pillar the scorer loves but readers ignore kept being rated high.
