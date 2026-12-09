@@ -7,6 +7,7 @@ import { blockCrossSite } from "@/lib/guard";
 import { isDraftId } from "@/lib/draftId";
 import { parseDraft } from "@/lib/draftParser";
 import { chatSystemPrompt, cleanChatReply, extractBrief } from "@/lib/videoJob";
+import { isVideoKind } from "@/lib/videoKinds";
 import { lockFresh, readJson, startVideo, videoDirs, writeJson } from "@/lib/videoStart";
 
 export const runtime = "nodejs";
@@ -89,7 +90,8 @@ export async function POST(req: Request) {
 
   if (action === "make") {
     if (lockFresh(f.lock)) return bad("a video is already being made, wait for it to finish", 409);
-    startVideo(draft, option); // the lock is free, so this starts it
+    if (body.kind !== undefined && !isVideoKind(body.kind)) return bad("unknown video kind");
+    startVideo(draft, option, body.kind); // the lock is free, so this starts it
     return NextResponse.json({ started: true }, { status: 202 });
   }
 

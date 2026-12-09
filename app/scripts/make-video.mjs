@@ -99,7 +99,17 @@ function unlock() {
   }
 }
 
-let job = { draft, option, state: 'running', phase: 'starting', startedAt: Date.now() };
+// The marketing-studio skill picked under "Generate media" (none = the default motion design video),
+// written into job.json by the route; read before this job rewrites the file.
+const KIND = (() => {
+  try {
+    const k = JSON.parse(readFileSync(JOB, 'utf8')).kind;
+    return typeof k === 'string' && /^[a-z]+(-[a-z]+)*$/.test(k) ? k : undefined;
+  } catch {
+    return undefined;
+  }
+})();
+let job = { draft, option, kind: KIND, state: 'running', phase: 'starting', startedAt: Date.now() };
 function saveJob(patch) {
   job = { ...job, ...patch, updatedAt: Date.now() };
   writeAtomic(JOB, JSON.stringify(job, null, 2));
@@ -116,6 +126,7 @@ function jobPrompt(opt, brief) {
   const v = cfg.video ?? {};
   return [
     `Make ONE marketing-quality video for this LinkedIn post, with this repo's /marketing pipeline (marketing-studio skills, the Remotion studio, the "${v.brandId || 'default'}" brand kit). Real /marketing quality: designed scenes, product screens, kinetic type, pacing and music, not basic motion design.`,
+    KIND ? `TYPE: a /${KIND} video. Follow this repo's skills/${KIND}/SKILL.md for its format and recipe, adapted to the hard requirements below (they win on any conflict, e.g. no paid voice).` : '',
     `POST TOPIC: ${opt.topic}\n\nPOST:\n${opt.companyPost}`,
     opt.visual ? `SUGGESTED VISUALS:\n${opt.visual}` : '',
     brief ? `AGREED BRIEF (follow it):\n${JSON.stringify(brief, null, 2)}` : 'No brief was agreed: pick the strongest concept yourself.',
@@ -239,7 +250,7 @@ async function main() {
 function requeueSelf() {
   try {
     const cur = JSON.parse(readFileSync(JOB, 'utf8'));
-    if (cur.state === 'running' && !cur.pid) writeAtomic(JOB, JSON.stringify({ draft, option, state: 'queued', queuedAt: cur.startedAt ?? Date.now() }, null, 2));
+    if (cur.state === 'running' && !cur.pid) writeAtomic(JOB, JSON.stringify({ draft, option, kind: cur.kind, state: 'queued', queuedAt: cur.startedAt ?? Date.now() }, null, 2));
   } catch {
     /* no job file */
   }
@@ -261,7 +272,7 @@ async function startNextQueued() {
     const next = oldestQueued(jobs);
     if (!next || !DRAFT_ID_RE.test(next.draft)) return;
     const nb = join(VIDEOS, `${next.draft}-o${next.option}`);
-    writeAtomic(`${nb}.job.json`, JSON.stringify({ draft: next.draft, option: next.option, state: 'running', phase: 'starting', startedAt: Date.now() }, null, 2));
+    writeAtomic(`${nb}.job.json`, JSON.stringify({ draft: next.draft, option: next.option, kind: next.kind, state: 'running', phase: 'starting', startedAt: Date.now() }, null, 2));
     const out = openSync(`${nb}.log`, 'a');
     spawn(process.execPath, ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', fileURLToPath(import.meta.url), '--draft', next.draft, '--option', String(next.option)], {
       cwd: ROOT,

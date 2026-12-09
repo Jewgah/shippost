@@ -1,13 +1,15 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { firstRenderablePrompt } from "@/lib/draftParser";
+import { VIDEO_KINDS, type VideoKind } from "@/lib/videoKinds";
 
 type Msg = { role: "user" | "assistant"; text: string };
 type Job = { state: "queued" | "running" | "waiting" | "done" | "failed"; phase?: string; error?: string; startedAt?: number; retryAt?: number };
 
 // One-button video for the selected post, plus a planning chat with Claude (local, on the
 // subscription) that knows the post and ends with a brief the render then follows.
-export default function VideoStudio({ date, option, hasVideo }: { date: string; option: number; hasVideo: boolean }) {
+export default function VideoStudio({ date, option, hasVideo, topic = "", visual = "" }: { date: string; option: number; hasVideo: boolean; topic?: string; visual?: string }) {
   const router = useRouter();
   const [job, setJob] = useState<Job | null>(null);
   const [chat, setChat] = useState<Msg[]>([]);
@@ -17,6 +19,9 @@ export default function VideoStudio({ date, option, hasVideo }: { date: string; 
   const [busy, setBusy] = useState<"make" | "chat" | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  // "Generate media" menu: closed, the 3 choices, or the marketing-studio video types.
+  const [menu, setMenu] = useState<null | "main" | "kinds">(null);
+  const [imaging, setImaging] = useState(false);
   const wasRunning = useRef(false);
   // Queued behind another video, or paused until the subscription's usage limit resets: still polled.
   const active = job?.state === "running" || job?.state === "queued" || job?.state === "waiting";
@@ -50,11 +55,12 @@ export default function VideoStudio({ date, option, hasVideo }: { date: string; 
     if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
     return j;
   };
-  const make = async () => {
+  const make = async (kind?: VideoKind) => {
+    setMenu(null);
     setBusy("make");
     setErr(null);
     try {
-      await post({ action: "make" });
+      await post({ action: "make", ...(kind ? { kind } : {}) });
       wasRunning.current = true;
       await load();
     } catch (e) {
@@ -63,6 +69,34 @@ export default function VideoStudio({ date, option, hasVideo }: { date: string; 
       setBusy(null);
     }
   };
+  // The local ComfyUI render (same route as the card's "Render image"): the post's own AI prompt,
+  // or a plain photo prompt from the topic when its visual is a screenshot.
+  const image = async () => {
+    setMenu(null);
+    setErr(null);
+    const prompt =
+      firstRenderablePrompt(visual) ?? `candid editorial photo about "${topic}", a developer's desk, available light only, shot on 35mm, subtle grain`;
+    try {
+      const r = await fetch("/api/render", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ date, option, prompt }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.started === false) throw new Error(j.error || (j.running ? "Another image is rendering, try again shortly." : "Couldn't start the render."));
+      setImaging(true);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  useEffect(() => {
+    if (!imaging) return;
+    const t = setInterval(async () => {
+      const s = await (await fetch("/api/render", { cache: "no-store" })).json().catch(() => null);
+      if (!s || s.running) return;
+      setImaging(false);
+      if (s.lastResult?.ok) router.refresh();
+      else setErr(s.lastResult?.error || "Image render failed: see drafts/.comfy.log");
+    }, 3000);
+    return () => clearInterval(t);
+  }, [imaging, router]);
+
   const send = async (text: string) => {
     if (!text.trim()) return;
     setBusy("chat");
@@ -90,16 +124,42 @@ export default function VideoStudio({ date, option, hasVideo }: { date: string; 
   return (
     <div className="rounded-xl border border-border bg-elevated/60 p-3" aria-label="Video for this post">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-semibold text-fg">Video</span>
+        <span className="text-xs font-semibold text-fg">Media</span>
         {hasVideo && !active && <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-semibold text-accent">attached</span>}
         {brief && <span className="rounded-full bg-good/15 px-2 py-0.5 text-[10px] font-semibold text-good">brief ready</span>}
         <div className="ml-auto flex gap-2">
           <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className={`${btn} border border-border text-muted hover:text-fg`}>
             {open ? "Hide chat" : "Plan it with AI"}
           </button>
-          <button type="button" onClick={make} disabled={active || busy !== null} className={`${btn} bg-accent text-white hover:opacity-90`}>
-            {job?.state === "queued" ? "Queued" : job?.state === "waiting" ? "Waiting" : running ? "Making…" : busy === "make" ? "Starting…" : hasVideo ? "Remake video" : "Make video"}
-          </button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setMenu((m) => (m ? null : "main"))}
+              disabled={active || imaging || busy !== null}
+              aria-expanded={menu !== null}
+              className={`${btn} bg-accent text-white hover:opacity-90`}
+            >
+              {job?.state === "queued" ? "Queued" : job?.state === "waiting" ? "Waiting" : running ? "Making…" : imaging ? "Rendering image…" : busy === "make" ? "Starting…" : "Generate media ▾"}
+            </button>
+            {menu && (
+              <div role="menu" className="absolute right-0 z-20 mt-1 w-64 rounded-lg border border-border bg-surface p-1 shadow-glow">
+                {menu === "main" ? (
+                  <>
+                    <MenuItem onClick={image} title="🖼 Generate image" sub="Local ComfyUI, about 1 to 2 min" />
+                    <MenuItem onClick={() => make()} title={`🎬 ${hasVideo ? "Remake" : "Generate"} motion design video`} sub="Claude picks the concept, 5 to 40 min" />
+                    <MenuItem onClick={() => setMenu("kinds")} title="🎞 Marketing-studio video ▸" sub="Pick the type: ad, demo, clip…" />
+                  </>
+                ) : (
+                  <>
+                    <MenuItem onClick={() => setMenu("main")} title="◂ Back" />
+                    {(Object.keys(VIDEO_KINDS) as VideoKind[]).map((k) => (
+                      <MenuItem key={k} onClick={() => make(k)} title={VIDEO_KINDS[k]} sub={`/${k}`} />
+                    ))}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -170,5 +230,14 @@ export default function VideoStudio({ date, option, hasVideo }: { date: string; 
         </div>
       )}
     </div>
+  );
+}
+
+function MenuItem({ onClick, title, sub }: { onClick: () => void; title: string; sub?: string }) {
+  return (
+    <button type="button" role="menuitem" onClick={onClick} className="block w-full cursor-pointer rounded-md px-3 py-2 text-left hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none">
+      <span className="block text-xs font-semibold text-fg">{title}</span>
+      {sub && <span className="block text-[11px] text-muted">{sub}</span>}
+    </button>
   );
 }

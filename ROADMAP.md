@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(media): "Generate media" menu: image, motion design video, or a marketing-studio video type (2026-12-09)
+
+**Problem:** One "Make video" button, no way to ask for an image or a specific kind of video.
+
+**Solution:** "Make video" became "Generate media ▾" with 3 choices: an image (local ComfyUI, the post's AI prompt or a photo prompt from its topic), the motion design video (unchanged), or a marketing-studio video whose type is picked from a submenu (social clip, scenario ad, app moment, product demo, launch video, logo reveal). The type rides in the job's job.json, survives the queue, and points the render at that skill's SKILL.md; the no-paid-API rule still wins.
+
+**Files changed:** app/components/VideoStudio.tsx, app/components/TopPicks.tsx, app/lib/videoKinds.ts, app/lib/videoStart.ts, app/app/api/video/route.ts, app/scripts/make-video.mjs, app/test/videoKinds.test.ts, ROADMAP.md
+
 ## fix(ideas): viral ideas come out with LinkedIn line breaks (2026-12-09)
 
 **Problem:** A post from the 💡 button came back as one block of text.

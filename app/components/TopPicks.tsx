@@ -340,7 +340,7 @@ export default function TopPicks({
                   <LinkedInPreview key={active.n} companyPost={active.companyPost} brandName={brandName} hasLogo={hasLogo} companyMode={false} authorName={authorName} hasAvatar={hasAvatar} {...media} />
                 </div>
                 <div className="space-y-3">
-                  <VideoStudio key={`v${active.n}`} date={date} option={active.n} hasVideo={Boolean(active.video)} />
+                  <VideoStudio key={`v${active.n}`} date={date} option={active.n} hasVideo={Boolean(active.video)} topic={active.topic} visual={active.visual} />
                   {active.repostCaption && (
                     <Section label="Your repost">{active.repostCaption}</Section>
                   )}

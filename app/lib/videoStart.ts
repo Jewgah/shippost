@@ -38,13 +38,13 @@ export const lockFresh = (lock: string) => {
 };
 
 /** Start this option's video job now, or queue it behind the job holding the lock. */
-export function startVideo(draft: string, option: number): "started" | "queued" {
+export function startVideo(draft: string, option: number, kind?: string): "started" | "queued" {
   const { c, f } = videoDirs(draft, option);
   if (lockFresh(f.lock)) {
-    writeJson(f.job, { draft, option, state: "queued", queuedAt: Date.now() });
+    writeJson(f.job, { draft, option, kind, state: "queued", queuedAt: Date.now() });
     return "queued";
   }
-  writeJson(f.job, { draft, option, state: "running", phase: "starting", startedAt: Date.now() });
+  writeJson(f.job, { draft, option, kind, state: "running", phase: "starting", startedAt: Date.now() });
   spawnDetached(path.join(c.resolved.repoRoot, "app", "scripts", "make-video.mjs"), ["--draft", draft, "--option", String(option)], f.log);
   return "started";
 }
