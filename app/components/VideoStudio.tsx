@@ -22,6 +22,10 @@ export default function VideoStudio({ date, option, hasVideo, hasImage = false, 
   // "Generate media" menu: closed, the 3 choices, or the marketing-studio video types.
   const [menu, setMenu] = useState<null | "main" | "kinds">(null);
   const [imaging, setImaging] = useState(false);
+  // What the auto-check is doing ("Checking the image…"), null when idle. The ref says whether the render
+  // in flight gets checked: only a fresh "Generate image" click does, never a re-render or an About regenerate.
+  const [status, setStatus] = useState<string | null>(null);
+  const checkNext = useRef(false);
   // "About this media": why it fits the post, and a change request that regenerates it.
   const [about, setAbout] = useState<null | { kind?: "image" | "video" | null; why?: string; prompt?: string; loading?: boolean }>(null);
   const [change, setChange] = useState("");
@@ -77,7 +81,7 @@ export default function VideoStudio({ date, option, hasVideo, hasImage = false, 
   };
   // The local ComfyUI render (same route as the card's "Render image"): the post's own AI prompt,
   // or a plain photo prompt from the topic when its visual is a screenshot.
-  const image = async (override?: string) => {
+  const image = async (override?: string, check = false) => {
     setMenu(null);
     setErr(null);
     // Only a string counts: a click handler wired straight to this would pass its event (it did, 09-Dec).
@@ -86,9 +90,12 @@ export default function VideoStudio({ date, option, hasVideo, hasImage = false, 
       const r = await fetch("/api/render", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ date, option, prompt }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || j.started === false) throw new Error(j.error || (j.running ? "Another image is rendering, try again shortly." : "Couldn't start the render."));
+      checkNext.current = check;
       setImaging(true);
+      return true;
     } catch (e) {
       setErr((e as Error).message);
+      return false;
     }
   };
   useEffect(() => {
@@ -97,14 +104,39 @@ export default function VideoStudio({ date, option, hasVideo, hasImage = false, 
       const s = await (await fetch("/api/render", { cache: "no-store" })).json().catch(() => null);
       if (!s || s.running) return;
       setImaging(false);
+      setStatus(null); // "Improving the image" stays up through the extra render
       if (s.lastResult?.ok) {
         onImageRef.current?.();
         router.refresh();
+        if (checkNext.current) verify();
       }
       else setErr(s.lastResult?.error || "Image render failed: see drafts/.comfy.log");
     }, 3000);
     return () => clearInterval(t);
   }, [imaging, router]);
+
+  // One art-director check per click, at most one more render. Any failure leaves the first image, silently.
+  const verify = async () => {
+    checkNext.current = false;
+    const ask = async (body: Record<string, unknown>) => {
+      const r = await fetch("/api/media-about", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ date, option, ...body }) });
+      return r.ok ? await r.json().catch(() => null) : null;
+    };
+    setStatus("Checking the image…");
+    let rerender = false;
+    try {
+      const v = await ask({ action: "check" });
+      const change = v?.ok === false && typeof v.change === "string" ? v.change.trim() : "";
+      if (!change) return;
+      setStatus(`Improving the image: ${change}`);
+      const j = await ask({ instruction: change });
+      if (j?.kind === "image" && typeof j.prompt === "string" && j.prompt) rerender = await image(j.prompt);
+    } catch {
+      // keep the first image
+    } finally {
+      if (!rerender) setStatus(null);
+    }
+  };
 
   const openAbout = async () => {
     if (about) return setAbout(null);
@@ -184,7 +216,7 @@ export default function VideoStudio({ date, option, hasVideo, hasImage = false, 
             {open ? "Hide chat" : "Plan it with AI"}
           </button>
           {(hasVideo || hasImage) && (
-            <button type="button" onClick={openAbout} disabled={active || imaging} aria-expanded={about !== null} className={`${btn} border border-border text-muted hover:text-fg`}>
+            <button type="button" onClick={openAbout} disabled={active || imaging || status !== null} aria-expanded={about !== null} className={`${btn} border border-border text-muted hover:text-fg`}>
               About this media
             </button>
           )}
@@ -192,7 +224,7 @@ export default function VideoStudio({ date, option, hasVideo, hasImage = false, 
             <button
               type="button"
               onClick={() => setMenu((m) => (m ? null : "main"))}
-              disabled={active || imaging || busy !== null}
+              disabled={active || imaging || busy !== null || status !== null}
               aria-expanded={menu !== null}
               className={`${btn} bg-accent text-white hover:opacity-90`}
             >
@@ -202,7 +234,7 @@ export default function VideoStudio({ date, option, hasVideo, hasImage = false, 
               <div role="menu" className="absolute right-0 z-20 mt-1 w-64 rounded-lg border border-border bg-surface p-1 shadow-glow">
                 {menu === "main" ? (
                   <>
-                    <MenuItem onClick={() => image()} title="🖼 Generate image" sub="Local ComfyUI, about 1 to 2 min" />
+                    <MenuItem onClick={() => image(undefined, true)} title="🖼 Generate image" sub="Local ComfyUI, about 1 to 2 min" />
                     <MenuItem onClick={() => make()} title={`🎬 ${hasVideo ? "Remake" : "Generate"} motion design video`} sub="Claude picks the concept, 5 to 40 min" />
                     <MenuItem onClick={() => setMenu("kinds")} title="🎞 Marketing-studio video ▸" sub="Pick the type: ad, demo, clip…" />
                   </>
@@ -273,6 +305,7 @@ export default function VideoStudio({ date, option, hasVideo, hasImage = false, 
         </p>
       )}
       {job?.state === "failed" && <p className="mt-2 text-xs text-red-400">Last video failed: {job.error}</p>}
+      {status && <p className="mt-2 text-xs text-muted" role="status">{status}</p>}
       {err && <p className="mt-2 text-xs text-red-400" role="alert">{err}</p>}
 
       {open && (

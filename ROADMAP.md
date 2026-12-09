@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(media): check a generated image before showing it and regenerate once if needed (2026-12-10)
+
+**Problem:** "Generate image" showed whatever the render produced, even when the image was garbled or missed the post's point, and the author had to notice and ask for a change by hand.
+
+**Solution:** When the render finishes, the app asks the art-director check (the same judgment as "AI suggest": Claude reads the post and looks at the image file) for a verdict {ok, change}. When it is not ok, the prompt is rewritten with that change and the image is rendered ONE more time; there is never a loop, and a regenerate asked for through "About this media" is not checked again. The media box says what is happening ("Checking the image...", "Improving the image: <change>"). A failed or unparsable check keeps the first image and shows no error. The verdict parser is a pure function, tolerant of prose or a code fence around the JSON, and anything unusable counts as ok.
+
+**Files changed:** app/lib/mediaPrompt.ts, app/app/api/media-about/route.ts, app/components/VideoStudio.tsx, app/test/mediaPromptVerdict.test.ts (new), app/test/loopit-sp04-verdict.test.ts (new), app/test/loopit-sp04-check-route.test.ts (new), app/test/loopit-sp04-image-autocheck.test.ts (new), ROADMAP.md
+
 ## feat(voice): learn the author's voice from the viral post and their own edits (2026-12-10)
 
 **Problem:** The engine only had a written voice description, so drafts drifted from how the author really writes, and nothing recorded what the author cuts or adds before publishing.

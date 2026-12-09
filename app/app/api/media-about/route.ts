@@ -7,7 +7,7 @@ import { isDraftId } from "@/lib/draftId";
 import { parseDraft } from "@/lib/draftParser";
 import { cleanField } from "@/lib/steering";
 import { askClaude } from "@/lib/claude";
-import { imagePromptFor } from "@/lib/mediaPrompt";
+import { imagePromptFor, parseImageVerdict } from "@/lib/mediaPrompt";
 import { cleanChatReply } from "@/lib/videoJob";
 
 export const runtime = "nodejs";
@@ -97,6 +97,7 @@ export async function POST(req: Request) {
   const p = params(body.date, body.option);
   if (!p) return bad("invalid date or option");
   if (body.action === "suggest") return suggest(p.date, p.option);
+  if (body.action === "check") return check(p.date, p.option);
   const instruction = cleanField(body.instruction, 1000);
   if (!instruction) return bad("say what to change");
   const m = load(p.date, p.option);
@@ -143,4 +144,22 @@ async function suggest(date: string, option: number) {
   const suggestion = cleanChatReply(out).trim().slice(0, 1000); // the cap a regenerate accepts
   if (!suggestion) return bad("no suggestion came back, try again", 502);
   return NextResponse.json({ suggestion });
+}
+
+/** Auto-check after "Generate image": the same art-director eye as "AI suggest", but a verdict
+ *  {ok, change} instead of a change request. Anything unparsable answers ok, so nothing re-renders. */
+async function check(date: string, option: number) {
+  const m = load(date, option);
+  if (m?.kind !== "image") return bad("this post has no image yet", 404);
+  const out = await askClaude(
+    [
+      "You art-direct the image for a LinkedIn post (personal profile, a developer's raw first-person voice). Judge the rendered image against the post: does it stop the scroll and land the post's point at a glance in a feed? Flag only real problems: garbled or unwanted text, broken anatomy or objects, an unclear or off-message subject, an ugly composition. A merely good image is ok.",
+      `POST:\n${m.opt.companyPost}`,
+      `CURRENT IMAGE: Read this file and look at it: ${m.png}\nIt was rendered from this prompt:\n${m.prompt}`,
+      'Answer with ONE JSON object and nothing else: {"ok": true} when the image works, or {"ok": false, "change": "<one concrete visual instruction to fix it, 1 or 2 sentences, no written words in the image, no dashes, no arrows>"}.',
+    ].join("\n\n"),
+    { readDirs: [path.dirname(m.png)], timeoutMs: 180_000 },
+  );
+  const v = parseImageVerdict(out);
+  return NextResponse.json(v.ok ? { ok: true } : { ok: false, change: v.change.slice(0, 1000) });
 }
