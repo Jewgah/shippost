@@ -39,7 +39,7 @@ export const dynamic = "force-dynamic";
 
 const CH = "x" as const;
 const MAX_THREAD = 5;
-const validOption = (n: number) => Number.isInteger(n) && n >= 1 && n <= 20;
+const validOption = (n: number) => Number.isInteger(n) && n >= 1 && n <= 99;
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 const keysFile = () => path.join(os.homedir(), ".shippost", "x-keys.json");
 /** The keys file holds the four keys x-post.mjs needs. Their values never leave this function. */

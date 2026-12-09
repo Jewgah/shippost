@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { firstRenderablePrompt } from "@/lib/draftParser";
+import { imagePromptFor } from "@/lib/mediaPrompt";
 import { VIDEO_KINDS, type VideoKind } from "@/lib/videoKinds";
 
 type Msg = { role: "user" | "assistant"; text: string };
@@ -9,7 +9,7 @@ type Job = { state: "queued" | "running" | "waiting" | "done" | "failed"; phase?
 
 // One-button video for the selected post, plus a planning chat with Claude (local, on the
 // subscription) that knows the post and ends with a brief the render then follows.
-export default function VideoStudio({ date, option, hasVideo, topic = "", visual = "" }: { date: string; option: number; hasVideo: boolean; topic?: string; visual?: string }) {
+export default function VideoStudio({ date, option, hasVideo, hasImage = false, onImage, topic = "", visual = "" }: { date: string; option: number; hasVideo: boolean; hasImage?: boolean; onImage?: () => void; topic?: string; visual?: string }) {
   const router = useRouter();
   const [job, setJob] = useState<Job | null>(null);
   const [chat, setChat] = useState<Msg[]>([]);
@@ -22,6 +22,11 @@ export default function VideoStudio({ date, option, hasVideo, topic = "", visual
   // "Generate media" menu: closed, the 3 choices, or the marketing-studio video types.
   const [menu, setMenu] = useState<null | "main" | "kinds">(null);
   const [imaging, setImaging] = useState(false);
+  // "About this media": why it fits the post, and a change request that regenerates it.
+  const [about, setAbout] = useState<null | { kind?: "image" | "video" | null; why?: string; prompt?: string; loading?: boolean }>(null);
+  const [change, setChange] = useState("");
+  const onImageRef = useRef(onImage);
+  onImageRef.current = onImage;
   const wasRunning = useRef(false);
   // Queued behind another video, or paused until the subscription's usage limit resets: still polled.
   const active = job?.state === "running" || job?.state === "queued" || job?.state === "waiting";
@@ -71,11 +76,10 @@ export default function VideoStudio({ date, option, hasVideo, topic = "", visual
   };
   // The local ComfyUI render (same route as the card's "Render image"): the post's own AI prompt,
   // or a plain photo prompt from the topic when its visual is a screenshot.
-  const image = async () => {
+  const image = async (override?: string) => {
     setMenu(null);
     setErr(null);
-    const prompt =
-      firstRenderablePrompt(visual) ?? `candid editorial photo about "${topic}", a developer's desk, available light only, shot on 35mm, subtle grain`;
+    const prompt = override ?? imagePromptFor(topic, visual);
     try {
       const r = await fetch("/api/render", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ date, option, prompt }) });
       const j = await r.json().catch(() => ({}));
@@ -91,11 +95,42 @@ export default function VideoStudio({ date, option, hasVideo, topic = "", visual
       const s = await (await fetch("/api/render", { cache: "no-store" })).json().catch(() => null);
       if (!s || s.running) return;
       setImaging(false);
-      if (s.lastResult?.ok) router.refresh();
+      if (s.lastResult?.ok) {
+        onImageRef.current?.();
+        router.refresh();
+      }
       else setErr(s.lastResult?.error || "Image render failed: see drafts/.comfy.log");
     }, 3000);
     return () => clearInterval(t);
   }, [imaging, router]);
+
+  const openAbout = async () => {
+    if (about) return setAbout(null);
+    setAbout({ loading: true });
+    const r = await fetch(`/api/media-about?date=${encodeURIComponent(date)}&option=${option}`, { cache: "no-store" }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    if (!r?.ok) {
+      setAbout(null);
+      setErr(j.error || "Couldn't explain this media.");
+    } else setAbout(j);
+  };
+  const regenerate = async () => {
+    if (!change.trim()) return;
+    setAbout((a) => ({ ...a, loading: true }));
+    setErr(null);
+    try {
+      const r = await fetch("/api/media-about", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ date, option, instruction: change }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+      setAbout(null);
+      setChange("");
+      if (j.kind === "image") await image(j.prompt);
+      else await make(j.videoKind);
+    } catch (e) {
+      setAbout((a) => ({ ...a, loading: false }));
+      setErr((e as Error).message);
+    }
+  };
 
   const send = async (text: string) => {
     if (!text.trim()) return;
@@ -131,6 +166,11 @@ export default function VideoStudio({ date, option, hasVideo, topic = "", visual
           <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className={`${btn} border border-border text-muted hover:text-fg`}>
             {open ? "Hide chat" : "Plan it with AI"}
           </button>
+          {(hasVideo || hasImage) && (
+            <button type="button" onClick={openAbout} disabled={active || imaging} aria-expanded={about !== null} className={`${btn} border border-border text-muted hover:text-fg`}>
+              About this media
+            </button>
+          )}
           <div className="relative">
             <button
               type="button"
@@ -162,6 +202,38 @@ export default function VideoStudio({ date, option, hasVideo, topic = "", visual
           </div>
         </div>
       </div>
+
+      {about && (
+        <div className="mt-3 space-y-2 rounded-lg border border-border bg-surface p-3 text-xs">
+          {about.loading && !about.why ? (
+            <p className="text-muted">Looking at it… (about 20 s)</p>
+          ) : (
+            <>
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">Why this {about.kind}</p>
+              <p className="whitespace-pre-line text-fg">{about.why}</p>
+              {about.prompt && <p className="text-muted">Prompt: {about.prompt}</p>}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  regenerate();
+                }}
+                className="flex gap-2 pt-1"
+              >
+                <textarea
+                  value={change}
+                  onChange={(e) => setChange(e.target.value)}
+                  rows={2}
+                  placeholder={about.kind === "video" ? "What to change in the video…" : "What to change: e.g. make the wallet obvious, photo not painting…"}
+                  className="min-h-[2.5rem] flex-1 resize-y rounded-md border border-border bg-elevated px-2 py-1.5 text-xs text-fg placeholder:text-muted focus:border-accent focus:outline-none"
+                />
+                <button type="submit" disabled={about.loading || !change.trim()} className={`${btn} self-end bg-accent text-white hover:opacity-90`}>
+                  {about.loading ? "Working…" : `Regenerate ${about.kind}`}
+                </button>
+              </form>
+            </>
+          )}
+        </div>
+      )}
 
       {running && (
         <p className="mt-2 text-xs text-muted" aria-live="polite">

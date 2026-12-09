@@ -1,0 +1,123 @@
+import { NextResponse } from "next/server";
+import fs from "node:fs";
+import path from "node:path";
+import { loadConfig } from "@/lib/config";
+import { blockCrossSite } from "@/lib/guard";
+import { isDraftId } from "@/lib/draftId";
+import { parseDraft } from "@/lib/draftParser";
+import { cleanField } from "@/lib/steering";
+import { askClaude } from "@/lib/claude";
+import { imagePromptFor } from "@/lib/mediaPrompt";
+import { cleanChatReply } from "@/lib/videoJob";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+// "About this media" for a post's generated image or video: GET explains, in plain words, what it shows
+// and why it fits the post (cached per media file, refreshed when the file changes); POST turns the
+// author's change request into the next render's input (a rewritten image prompt, or a "changes" line in
+// the video brief). The client then starts the render itself, through /api/render or /api/video.
+// Claude runs with no tools: the post text and the author's words are data only.
+
+const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
+const readJson = (f: string) => {
+  try {
+    return JSON.parse(fs.readFileSync(f, "utf8"));
+  } catch {
+    return null;
+  }
+};
+const mtime = (f: string) => {
+  try {
+    return fs.statSync(f).mtimeMs;
+  } catch {
+    return 0;
+  }
+};
+
+function load(date: string, option: number) {
+  const dir = loadConfig().resolved.draftsDir;
+  const draftFile = path.join(dir, `${date}.md`);
+  if (!fs.existsSync(draftFile)) return null;
+  const opt = parseDraft(fs.readFileSync(draftFile, "utf8")).options.find((o) => o.n === option);
+  if (!opt) return null;
+  const png = path.join(dir, ".visuals", `${date}-o${option}.png`);
+  const aboutFile = path.join(dir, ".visuals", `${date}-o${option}.about.json`);
+  const videoBase = path.join(dir, ".videos", `${date}-o${option}`);
+  // The board shows the video when there is one, else the image: explain the one on screen.
+  const kind = opt.video && fs.existsSync(opt.video) ? "video" : fs.existsSync(png) ? "image" : null;
+  const about = readJson(aboutFile) ?? {};
+  const prompt: string = about.prompt || imagePromptFor(opt.topic, opt.visual);
+  return { opt, kind, png, aboutFile, about, prompt, briefFile: `${videoBase}.brief.json`, jobFile: `${videoBase}.job.json` };
+}
+
+function params(date: unknown, option: unknown) {
+  const n = Number(option);
+  return typeof date === "string" && isDraftId(date) && Number.isInteger(n) && n >= 1 && n <= 99 ? { date, option: n } : null;
+}
+
+export async function GET(req: Request) {
+  const q = new URL(req.url).searchParams;
+  const p = params(q.get("date"), q.get("option"));
+  if (!p) return bad("invalid date or option");
+  const m = load(p.date, p.option);
+  if (!m) return bad("no such option", 404);
+  if (!m.kind) return NextResponse.json({ kind: null });
+  const file = m.kind === "video" ? m.opt.video : m.png;
+  const stamp = mtime(file);
+  if (m.about.why && m.about.kind === m.kind && m.about.stamp === stamp)
+    return NextResponse.json({ kind: m.kind, why: m.about.why, prompt: m.kind === "image" ? m.prompt : undefined });
+
+  const job = readJson(m.jobFile);
+  const made =
+    m.kind === "image"
+      ? `An IMAGE rendered from this prompt:\n${m.prompt}`
+      : `A VIDEO${job?.kind ? ` (a /${job.kind} video)` : ""}${readJson(m.briefFile) ? ` made from this brief:\n${JSON.stringify(readJson(m.briefFile))}` : ", concept picked by the video tool"}.`;
+  const why = cleanChatReply(
+    await askClaude(
+      [
+        "Explain to the author, in 2 or 3 short plain sentences, what this media for their LinkedIn post shows and why it fits the post (the idea or metaphor behind it). If the link is weak, say so honestly in one sentence. No dashes, no arrows, no markdown.",
+        `POST:\n${m.opt.companyPost}`,
+        m.opt.visual ? `SUGGESTED VISUALS THE MEDIA CAME FROM:\n${m.opt.visual}` : "",
+        made,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+      { timeoutMs: 120_000 },
+    ),
+  ).trim();
+  fs.writeFileSync(m.aboutFile, JSON.stringify({ ...m.about, kind: m.kind, stamp, why }, null, 2));
+  return NextResponse.json({ kind: m.kind, why, prompt: m.kind === "image" ? m.prompt : undefined });
+}
+
+export async function POST(req: Request) {
+  const blocked = blockCrossSite(req);
+  if (blocked) return blocked;
+  const body = await req.json().catch(() => ({}));
+  const p = params(body.date, body.option);
+  if (!p) return bad("invalid date or option");
+  const instruction = cleanField(body.instruction, 1000);
+  if (!instruction) return bad("say what to change");
+  const m = load(p.date, p.option);
+  if (!m?.kind) return bad("this post has no media yet", 404);
+
+  if (m.kind === "video") {
+    // The next render reads the brief: keep it, add what to change.
+    const brief = readJson(m.briefFile) ?? {};
+    fs.writeFileSync(m.briefFile, JSON.stringify({ ...brief, changes: instruction }, null, 2));
+    return NextResponse.json({ kind: "video", videoKind: readJson(m.jobFile)?.kind });
+  }
+  const out = await askClaude(
+    [
+      "Rewrite this image prompt for a local diffusion model (Flux) so the next render applies the author's change. Keep what they did not ask to change. Answer with the new prompt only, one line, no quotes.",
+      `POST (context):\n${m.opt.companyPost}`,
+      `CURRENT PROMPT:\n${m.prompt}`,
+      `THE AUTHOR'S CHANGE:\n${instruction}`,
+    ].join("\n\n"),
+    { timeoutMs: 120_000 },
+  );
+  const line = cleanChatReply(out).split("\n").find((l) => l.trim()) ?? "";
+  const prompt = cleanField(line.trim().replace(/^["']|["']$/g, ""), 2000);
+  if (!prompt) return bad("could not rewrite the prompt, try again", 502);
+  return NextResponse.json({ kind: "image", prompt }); // /api/render records it when the client starts the render
+}

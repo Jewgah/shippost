@@ -32,7 +32,7 @@ const MIME: Record<string, string> = {
 function optionAssetPath(date: string | null, option: string | null, ext: "png" | "pdf"): string | null {
   if (!date || !isDraftId(date)) return null;
   const n = Number(option);
-  if (!Number.isInteger(n) || n < 1 || n > 20) return null;
+  if (!Number.isInteger(n) || n < 1 || n > 99) return null;
   const { resolved } = loadConfig();
   return path.join(resolved.draftsDir, ".visuals", `${date}-o${n}.${ext}`);
 }

@@ -34,7 +34,7 @@ export async function POST(req: Request) {
   const channel = resolveChannel(body.channel);
   if (!channel) return NextResponse.json({ error: "unknown channel" }, { status: 400 });
   if (!isDraftId(date)) return NextResponse.json({ error: "invalid draft id" }, { status: 400 });
-  if (!Number.isInteger(option) || option < 1 || option > 20)
+  if (!Number.isInteger(option) || option < 1 || option > 99)
     return NextResponse.json({ error: "invalid option" }, { status: 400 });
   if (!prompt) return NextResponse.json({ error: "empty prompt" }, { status: 400 });
 

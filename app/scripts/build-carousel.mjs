@@ -94,7 +94,7 @@ async function main() {
     console.error('usage: build-carousel.mjs <YYYY-MM-DD[_HHMMSS|_slug]> <option>   (or --draft … --option …)');
     return 1;
   }
-  if (!Number.isInteger(option) || option < 1 || option > 20) {
+  if (!Number.isInteger(option) || option < 1 || option > 99) {
     console.error('the option must be an integer between 1 and 20');
     return 1;
   }

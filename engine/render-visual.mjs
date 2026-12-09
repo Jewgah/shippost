@@ -284,7 +284,7 @@ if (isMain) {
     console.error('usage: render-visual.mjs --draft <YYYY-MM-DD[_HHMMSS|_slug]> --option <N> [--prompt "…"]');
     process.exit(1);
   }
-  if (!Number.isInteger(option) || option < 1 || option > 20) {
+  if (!Number.isInteger(option) || option < 1 || option > 99) {
     console.error('--option must be an integer between 1 and 20');
     process.exit(1);
   }

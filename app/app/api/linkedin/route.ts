@@ -42,7 +42,7 @@ export const dynamic = "force-dynamic";
 //    starts the option's video when it has none (lib/videoStart.ts), queued behind a running one;
 //  - GET lists the queue, and records a pick for every item that has been posted since.
 
-const validOption = (n: number) => Number.isInteger(n) && n >= 1 && n <= 20;
+const validOption = (n: number) => Number.isInteger(n) && n >= 1 && n <= 99;
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
 /** The LinkedIn runner holds `.linkedin/.lock` for a whole run (a login window, a post, a repost). */

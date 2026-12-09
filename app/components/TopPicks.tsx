@@ -52,6 +52,8 @@ export default function TopPicks({
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  // Bumped when an image is re-rendered: same URL, so the <img> needs a new src to reload.
+  const [mediaNonce, setMediaNonce] = useState(0);
   const reduce = useReducedMotion();
   // Two lists from one file: posts from the 💡 button ("Viral ideas") and the generated ones ("Top 10").
   const isIdea = (o: DraftOption) => o.raw.includes("_Source:_ viral idea button");
@@ -220,7 +222,7 @@ export default function TopPicks({
   const media = active.video
     ? { videoSrc: `/api/asset?which=video&date=${date}&option=${active.n}` }
     : rendered.includes(active.n)
-      ? { imageSrc: `/api/asset?which=visual&date=${date}&option=${active.n}` }
+      ? { imageSrc: `/api/asset?which=visual&date=${date}&option=${active.n}&v=${mediaNonce}` }
       : {};
 
   return (
@@ -340,7 +342,7 @@ export default function TopPicks({
                   <LinkedInPreview key={active.n} companyPost={active.companyPost} brandName={brandName} hasLogo={hasLogo} companyMode={false} authorName={authorName} hasAvatar={hasAvatar} {...media} />
                 </div>
                 <div className="space-y-3">
-                  <VideoStudio key={`v${active.n}`} date={date} option={active.n} hasVideo={Boolean(active.video)} topic={active.topic} visual={active.visual} />
+                  <VideoStudio key={`v${active.n}`} date={date} option={active.n} hasVideo={Boolean(active.video)} hasImage={rendered.includes(active.n)} onImage={() => setMediaNonce((v) => v + 1)} topic={active.topic} visual={active.visual} />
                   {active.repostCaption && (
                     <Section label="Your repost">{active.repostCaption}</Section>
                   )}

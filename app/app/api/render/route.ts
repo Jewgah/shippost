@@ -86,7 +86,7 @@ export async function POST(req: Request) {
   const prompt = cleanField(body.prompt, 2000);
 
   if (!isDraftId(date)) return NextResponse.json({ error: "invalid draft id" }, { status: 400 });
-  if (!Number.isInteger(option) || option < 1 || option > 20)
+  if (!Number.isInteger(option) || option < 1 || option > 99)
     return NextResponse.json({ error: "invalid option" }, { status: 400 });
   if (!prompt) return NextResponse.json({ error: "no image prompt on this option" }, { status: 400 });
 
@@ -215,5 +215,13 @@ export async function POST(req: Request) {
     });
   }
 
+  // The prompt this image is being made from, for "About this media" (/api/media-about); a new
+  // render resets the cached explanation with it.
+  try {
+    fs.mkdirSync(visualsDir, { recursive: true });
+    fs.writeFileSync(path.join(visualsDir, `${date}-o${option}.about.json`), JSON.stringify({ prompt }, null, 2));
+  } catch {
+    /* only the explanation would be off */
+  }
   return NextResponse.json({ started: true, running: true, phase, date, option });
 }
