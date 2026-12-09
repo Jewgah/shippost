@@ -20,6 +20,8 @@ export default function TopPicks({
   rendered,
   brandName,
   hasLogo,
+  authorName = "",
+  hasAvatar = false,
   companyUrl,
   cards = [],
   defaults = {},
@@ -36,6 +38,8 @@ export default function TopPicks({
   rendered: number[];
   brandName: string;
   hasLogo: boolean;
+  authorName?: string;
+  hasAvatar?: boolean;
   companyUrl: string;
   /** The comment cards with a GIF (lib/commentCards.ts listCards). */
   cards?: CardTile[];
@@ -116,7 +120,9 @@ export default function TopPicks({
   };
   const known = (id: string) => cards.some((c) => c.id === id);
   // Only ids the board offers are sent: the API refuses anything outside the catalog.
-  const cardBody = () => ({ ...(known(chosen.page) ? { page: chosen.page } : {}), ...(known(chosen.author) ? { author: chosen.author } : {}) });
+  // Native posts go out with no first comment unless the option has a real link (section C): the
+  // viral post had none, and a card always adds one. The page card has no page post to sit on.
+  const cardBody = () => (active.firstComment && known(chosen.author) ? { author: chosen.author } : {});
   const api = async (body: Record<string, unknown>) => {
     const r = await fetch("/api/linkedin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
@@ -307,14 +313,16 @@ export default function TopPicks({
               <div className="grid gap-4 2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                 <div className="max-h-[calc(100vh-13rem)] overflow-y-auto">
                   {/* key remounts the preview so the "see more" fold resets per post */}
-                  <LinkedInPreview key={active.n} companyPost={active.companyPost} brandName={brandName} hasLogo={hasLogo} {...media} />
+                  <LinkedInPreview key={active.n} companyPost={active.companyPost} brandName={brandName} hasLogo={hasLogo} companyMode={false} authorName={authorName} hasAvatar={hasAvatar} {...media} />
                 </div>
                 <div className="space-y-3">
                   <VideoStudio key={`v${active.n}`} date={date} option={active.n} hasVideo={Boolean(active.video)} />
                   {active.repostCaption && (
                     <Section label="Your repost">{active.repostCaption}</Section>
                   )}
-                  {cards.length > 0 ? (
+                  {!active.firstComment ? (
+                    <Section label="First comment">None: posted on its own, like the post that went viral.</Section>
+                  ) : cards.length > 0 ? (
                     <CommentCards cards={cards} value={chosen} onPick={pickCard} disabled={item?.status === "posting"} />
                   ) : (
                     active.firstComment && <Section label="First comment">{active.firstComment}</Section>

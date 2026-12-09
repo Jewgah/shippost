@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import FolderPicker from "./FolderPicker";
+import IdeaButton from "./IdeaButton";
 import type { Channel } from "@/lib/channel";
 
 type Phase = "idle" | "running" | "error";
@@ -176,6 +177,8 @@ export default function GeneratePanel({ channel = "linkedin" }: { channel?: Chan
               </p>
               {phase === "error" && error && <p className="mt-1 text-sm text-red-400">{error}</p>}
             </div>
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            {channel === "linkedin" && <IdeaButton />}
             <motion.button
               onClick={generate}
               whileHover={reduce ? undefined : { y: -2 }}
@@ -195,6 +198,7 @@ export default function GeneratePanel({ channel = "linkedin" }: { channel?: Chan
               </svg>
               <span className="relative z-10">Generate drafts</span>
             </motion.button>
+            </div>
           </div>
 
           {/* ── steering (optional) ── */}

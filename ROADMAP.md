@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(linkedin): answer comments with drafted replies, a viral-idea button, and a notification click that finds the open tab (2026-12-09)
+
+**Problem:** Replying to comments on a post that took off meant answering a dozen people by hand. There was no quick way to turn a screenshot of something trending into a post in the viral recipe. A notification click opened yet another Chrome window instead of the shippost tab already open on another desktop. The board previewed posts as the company page and attached a link card as the first comment to every post.
+
+**Solution:** A new Answer comments page (chat icon, and "Answer comments" on /stats) lists the author's native posts, reads a post's comments headless (`scripts/linkedin-comments.mjs`, sorted Most recent, scrolled until all load), and drafts one sharp reply per unanswered comment with Claude (funny, smart or both, by context). Each draft can be edited, regenerated through a popup with a free-text change and quick presets, and posted under its comment with a two-click "Post this answer" (the reply is confirmed on the page after a reload). A "Viral next post idea" button next to Generate drafts takes a note plus pasted screenshots and returns 3 ideas, each copyable or added to the board; screenshots are kept in `<draftsDir>/feed/` for the engine too. Every Claude call runs with no built-in tool and no MCP server (Read only for the screenshots), because commenters' text lands in the prompt. The notification click now brings the existing shippost tab's window forward (macOS switches desktop) and only opens a new window when none is open. The board previews posts as the author and adds no first comment unless the option has a real link.
+
+**Files changed:** app/scripts/linkedin-comments.mjs (new), app/lib/claude.ts (new), app/lib/replies.ts (new), app/lib/ideas.ts (new), app/app/api/replies/route.ts (new), app/app/api/idea/route.ts (new), app/app/replies/page.tsx (new), app/components/RepliesBoard.tsx (new), app/components/IdeaButton.tsx (new), app/test/replies.test.ts (new), app/components/GeneratePanel.tsx, app/components/TopBar.tsx, app/components/TopPicks.tsx, app/app/page.tsx, app/app/stats/page.tsx, app/scripts/open-dashboard.sh, ROADMAP.md
+
 ## feat(linkedin): native profile posts, a raw-voice drafting recipe, and post stats with insights (2026-12-09)
 
 **Problem:** Automated posts got 34 to 218 impressions while a hand-written profile post got 14,659. Measured live on LinkedIn: the company page has 14 followers and 142 impressions in 30 days, and every shippost post was a page post plus a repost. Nothing in shippost tracked how posts did, so the engine never learned.

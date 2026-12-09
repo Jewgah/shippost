@@ -51,6 +51,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
           rendered={renderedVisualOptions(top.date)}
           brandName={status.brandName}
           hasLogo={status.hasLogo}
+          authorName={status.authorName}
+          hasAvatar={status.hasAvatar}
           companyUrl={status.commentLinks.companyUrl ?? ""}
           cards={listCards().map(({ id, name, host, text }) => ({ id, name, host, text }))}
           defaults={Object.fromEntries(topDraft.options.map((o) => [o.n, defaultCards(o, "company")]))}

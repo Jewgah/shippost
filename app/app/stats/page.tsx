@@ -75,6 +75,11 @@ export default function StatsPage() {
                   </div>
                   <div className="mt-1 text-xs text-muted">
                     {p.date.slice(0, 10)} · {p.kind === "native" ? "native" : "page share"} · {p.reactions} reactions · {p.comments} comments · {p.reposts} reposts
+                    {p.kind === "native" && p.comments > 0 && (
+                      <Link href={`/replies?urn=${encodeURIComponent(p.urn)}`} className="ml-2 text-accent hover:underline">
+                        Answer comments
+                      </Link>
+                    )}
                   </div>
                 </li>
               ))}
