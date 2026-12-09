@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- shippost comment watcher: every 30 min, new comments on a post younger than 48 h get a drafted
+     reply and one notification. Nothing is posted. See app/scripts/replies-watch.mjs.
+     Install: replace /path/to/shippost and YOU, copy to ~/Library/LaunchAgents/com.YOU.shippost-replies.plist,
+     then: launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.YOU.shippost-replies.plist
+     Stop:  launchctl bootout gui/$(id -u)/com.YOU.shippost-replies -->
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>com.YOU.shippost-replies</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/opt/homebrew/bin/node</string>
+        <string>/path/to/shippost/app/scripts/replies-watch.mjs</string>
+    </array>
+    <key>WorkingDirectory</key><string>/path/to/shippost</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <key>HOME</key><string>/Users/YOU</string>
+    </dict>
+    <key>StartInterval</key><integer>1800</integer>
+    <key>StandardOutPath</key><string>/path/to/shippost/drafts/.linkedin/scheduler.log</string>
+    <key>StandardErrorPath</key><string>/path/to/shippost/drafts/.linkedin/scheduler.log</string>
+</dict>
+</plist>

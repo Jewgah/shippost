@@ -8,16 +8,17 @@
  *   node app/scripts/post-next.mjs --dry-run  say what would go out, change nothing
  *   node app/scripts/post-next.mjs --remind   start the dashboard if down, then a notification that opens it
  *
- * The top list is the newest draft whose id ends in `_top` / `_top<N>`; its options are in rank order.
+ * The top list is the board (board.mjs: the list <draftsDir>/.board names); its options are in rank order.
  * Goes through the dashboard API (starting `npm run dev` if it is down) so asset choice, comment cards
  * and pick recording stay in one place (app/api/linkedin/route.ts).
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, openSync } from 'node:fs';
+import { existsSync, readFileSync, openSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { quickLine } from './stats-insights.mjs';
+import { boardId } from './board.mjs';
 
 const APP = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ROOT = resolve(APP, '..');
@@ -73,7 +74,7 @@ function sections(block) {
 }
 
 function topList() {
-  const id = readdirSync(DRAFTS).filter((f) => /_top\d*\.md$/.test(f)).sort().pop()?.slice(0, -3);
+  const id = boardId(DRAFTS);
   if (!id) throw new Error('no top list (a *_top<N>.md draft) in ' + DRAFTS);
   const md = readFileSync(join(DRAFTS, `${id}.md`), 'utf8');
   const options = md

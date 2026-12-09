@@ -256,10 +256,28 @@ render_star_visual() {
   return 0
 }
 
+# Every batch joins the board (the one permanent list the dashboard and the auto-poster read), ranked
+# by score, each option under a number it keeps for life. Rules in app/scripts/board.mjs. A failed
+# merge only means the batch shows under "recent runs" instead: it never fails the run.
+merge_into_board() {
+  [ "$CHANNEL" = "x" ] && return 0 # the X channel has no board
+  local node_bin
+  node_bin="$(command -v node 2>/dev/null)"
+  if [ -z "$node_bin" ]; then
+    for c in /opt/homebrew/bin/node /usr/local/bin/node; do [ -x "$c" ] && node_bin="$c" && break; done
+  fi
+  if [ -z "$node_bin" ]; then
+    echo "$(date '+%F %T') board: node not found, batch not merged" >> "$LOG"
+    return 0
+  fi
+  "$node_bin" "$CFG_ENGINE_DIR/../app/scripts/board-merge.mjs" --batch "$draft" >> "$LOG" 2>&1 || true
+}
+
 if [ "$rc" -eq 0 ] && [ -f "$draft" ]; then
   date +%s > "$LAST_RUN"
   write_result true "$rc"
   echo "$(date '+%F %T') SUCCESS: $draft" >> "$LOG"
+  merge_into_board
   msg="$(success_message)"
   echo "$(date '+%F %T') notify: $msg" >> "$LOG"
   notify "$msg" "Glass"

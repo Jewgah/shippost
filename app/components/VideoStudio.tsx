@@ -61,6 +61,7 @@ export default function VideoStudio({ date, option, hasVideo, hasImage = false, 
     return j;
   };
   const make = async (kind?: VideoKind) => {
+    if (typeof kind !== "string") kind = undefined; // same guard: never an event
     setMenu(null);
     setBusy("make");
     setErr(null);
@@ -79,7 +80,8 @@ export default function VideoStudio({ date, option, hasVideo, hasImage = false, 
   const image = async (override?: string) => {
     setMenu(null);
     setErr(null);
-    const prompt = override ?? imagePromptFor(topic, visual);
+    // Only a string counts: a click handler wired straight to this would pass its event (it did, 09-Dec).
+    const prompt = typeof override === "string" && override ? override : imagePromptFor(topic, visual);
     try {
       const r = await fetch("/api/render", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ date, option, prompt }) });
       const j = await r.json().catch(() => ({}));
@@ -200,7 +202,7 @@ export default function VideoStudio({ date, option, hasVideo, hasImage = false, 
               <div role="menu" className="absolute right-0 z-20 mt-1 w-64 rounded-lg border border-border bg-surface p-1 shadow-glow">
                 {menu === "main" ? (
                   <>
-                    <MenuItem onClick={image} title="🖼 Generate image" sub="Local ComfyUI, about 1 to 2 min" />
+                    <MenuItem onClick={() => image()} title="🖼 Generate image" sub="Local ComfyUI, about 1 to 2 min" />
                     <MenuItem onClick={() => make()} title={`🎬 ${hasVideo ? "Remake" : "Generate"} motion design video`} sub="Claude picks the concept, 5 to 40 min" />
                     <MenuItem onClick={() => setMenu("kinds")} title="🎞 Marketing-studio video ▸" sub="Pick the type: ad, demo, clip…" />
                   </>

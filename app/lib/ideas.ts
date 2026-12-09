@@ -1,5 +1,6 @@
 import "server-only";
 import fs from "node:fs";
+import { boardId } from "@/scripts/board.mjs";
 import path from "node:path";
 import { loadConfig } from "@/lib/config";
 import { askClaude, firstJson } from "@/lib/claude";
@@ -65,14 +66,11 @@ export function airy(post: string): string {
   return t.split(/(?<=[.!?]['"’”)]?)\s+(?=\S)/).join("\n\n");
 }
 
-/** Append an idea to the newest top list as its last option, so the board and the auto-poster see it. */
+/** Append an idea to the board as its last option, so the board and the auto-poster see it. */
 export function addIdeaToBoard(idea: Idea): { file: string; option: number } {
   const dir = loadConfig().resolved.draftsDir;
-  const top = fs
-    .readdirSync(dir)
-    .filter((f) => /_top\d+\.md$/.test(f))
-    .sort()
-    .pop();
+  const id = boardId(dir);
+  const top = id && `${id}.md`;
   if (!top) throw new Error("no top list yet: generate drafts first");
   const p = path.join(dir, top);
   const md = fs.readFileSync(p, "utf8");

@@ -5,13 +5,14 @@ import { listQueue } from "@/lib/linkedinQueue";
 import DraftList from "@/components/DraftList";
 import GeneratePanel from "@/components/GeneratePanel";
 import CadenceBar from "@/components/CadenceBar";
+import { boardId } from "@/scripts/board.mjs";
+import { loadConfig } from "@/lib/config";
 import TopPicks from "@/components/TopPicks";
 import { cardByGif, defaultCards, listCards } from "@/lib/commentCards";
 
 export const dynamic = "force-dynamic";
 
-// The curated top list is the newest draft whose id ends in "_top" or "_top<N>" (e.g. 2026-12-06_top15).
-const isTopList = (id: string) => /_top\d*$/.test(id);
+// The board is ONE permanent list, named by <draftsDir>/.board (scripts/board.mjs): a newer top file never replaces it.
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ pick?: string }> }) {
   const { pick } = await searchParams;
@@ -21,11 +22,14 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
   // One read of the picks log feeds both the posted badges and the cadence bar.
   const { pickedByDraftId, cadence } = pickData();
   const drafts = listDrafts(pickedByDraftId);
-  const top = drafts.find((d) => isTopList(d.date));
+  const board = boardId(loadConfig().resolved.draftsDir);
+  const top = drafts.find((d) => d.date === board);
   const topDraft = top ? readDraft(top.date) : null;
   // Runs newer than the top list stay in view; everything older folds away (kept, just hidden).
-  const recent = top ? drafts.filter((d) => d.date > top.date) : drafts;
-  const older = top ? drafts.filter((d) => d.date < top.date) : [];
+  // A batch already merged into the board (its options carry `_Source:_ <batch>.md option N`) is not shown twice.
+  const merged = (id: string) => Boolean(topDraft?.options.some((o) => o.raw.includes(`_Source:_ ${id}.md option `)));
+  const recent = top ? drafts.filter((d) => d.date > top.date && !merged(d.date)) : drafts;
+  const older = top ? drafts.filter((d) => d.date < top.date || (d.date > top.date && merged(d.date))) : [];
 
   return (
     <div>

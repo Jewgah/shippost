@@ -2,6 +2,16 @@
 
 A running log of notable changes, most recent first.
 
+## feat(board+replies): one permanent board, and a watcher that drafts replies to new comments (2026-12-09)
+
+**Problem:** (1) The board was "the newest `*_top<N>.md`", so a newer top file silently replaced it and hid every post on the old one (14 posts with ready videos, 09-Dec). New batches reached it only when the model chose to copy options over, renumbering as it went, while queue items, images and videos are keyed on option numbers. (2) New comments on a fresh post were only seen when the author opened the Replies page and clicked Reload, long after the hours where a reply helps reach.
+
+**Solution:** (1) `<draftsDir>/.board` names THE list (`app/scripts/board.mjs`, used by the dashboard, the auto-poster and the idea button). Every successful batch is merged into it by `app/scripts/board-merge.mjs` (called by `engine/generate.sh`): each option gets the next free number, kept for life, and is inserted at its rank by score; idempotent. The skill no longer edits top lists. A merged batch is no longer listed twice on the dashboard. (2) `app/scripts/replies-watch.mjs`, every 30 min by launchd (example plist in `engine/schedule/`): for native posts younger than 48 h it re-reads the comments through the app, drafts replies for the new ones and sends one notification that opens that post's Replies page. It refreshes the stats when they are older than 6 h or than the last published post, so new posts get watched. Quiet 23:00 to 08:00. It never posts.
+
+Also: "Generate image" passed its click event as the prompt (a JSON error in the media box), fixed and guarded; the fallback image prompt no longer quotes the title (it was painted as garbled text).
+
+**Files changed:** app/scripts/board.mjs (new), app/scripts/board-merge.mjs (new), app/scripts/replies-watch.mjs (new), app/test/board.test.ts (new), app/test/repliesWatch.test.ts (new), engine/schedule/com.example.shippost-replies.plist.example (new), app/app/page.tsx, app/lib/ideas.ts, app/lib/mediaPrompt.ts, app/components/VideoStudio.tsx, app/scripts/post-next.mjs, engine/generate.sh, engine/SKILL.md, ROADMAP.md
+
 ## fix(replies): "Show answered" puts the answered comments where you can see them (2026-12-09)
 
 **Problem:** The toggle appended the answered comments below every open one, off screen, so it looked dead; and a comment answered on LinkedIn directly showed no reply.

@@ -165,13 +165,12 @@ Put it inside an option (anywhere in its block, usually under `_Why it works:_`)
 
 **Aspect: 4:5 for LinkedIn, never 16:9 when a taller cut exists.** On a phone feed a 16:9 video shows as a thin strip; 4:5 (or 1:1) takes more of the screen (common practice, not measured here). The generated clip is already 4:5 (`CLIP_SIZE` in `app/lib/clipProps.ts`). For an attached video, check its size first when `ffprobe` is available (`ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 <file>`); without it, keep the file as given. If it is wider than tall, look beside it (the same folder, or a `matrix/` folder inside that folder) for a taller cut of the same asset, e.g. a name ending in `-4x5.mp4`, else `-1x1.mp4`. Names do not always line up (`launch-video.mp4` vs `matrix/launch-4x5.mp4`, next to an unrelated `social-4x5.mp4`), so only take a cut whose duration matches the original within 1 s (the same `ffprobe` call with `-show_entries format=duration`). A taller cut you have checked this way counts as the author's path under the rule above; never a path you did not see exist. Attach it instead, and say which file replaced which. When no taller cut exists, keep the 16:9 file and say so. Both notes go in the finish message on an interactive run, and on the draft's `>` instructions line on a headless one (it has no finish message), so the author can export a 4:5 cut with whatever tool made the video.
 
-## Step 7.5 - Refresh the top list (keeps the "10 best" current)
+## Step 7.5 - The board (do NOT edit it)
 
-The dashboard and the Tue/Thu auto-poster (`app/scripts/post-next.mjs`) read the newest `<draftsDir>/*_top<N>.md`: its options in rank order, first 10 unposted shown, posted ones dropped. After writing the batch:
-- Compare each new option against the top list's unposted options. One that is clearly stronger (hook, relatability, voice) AND not a repeat of a posted or listed topic goes into the top list at its rank; keep at most 15 options, the weakest unposted one leaves (it stays in its own batch file).
-- Copy the option block whole, renumber the list's headers 1..N in rank order (keep `⭐` on 1 only), and add `_Source:_ <batch>.md option <n>`. Every option in the list must carry section A; C only when it has a real link. The auto-poster posts A natively on the author's profile. An older option written in the company voice ("we", "our", "at <brand>") is no longer fit for the profile: rank it below every new option.
-- Never touch or renumber an option that is already posted or queued (the queue keys on option number): insert only below the last posted or queued one.
-- No em dash, en dash or arrow anywhere in the file.
+The dashboard and the Tue/Thu auto-poster read ONE permanent list, the board (`<draftsDir>/.board` names its file). The app merges your batch into it by itself after the run (`app/scripts/board-merge.mjs`, called by `engine/generate.sh`): each option gets a number it keeps for life and is ranked by its score. So:
+- Never create, edit or renumber a `*_top*.md` file. Write only your batch file.
+- Score honestly: the score decides where each option lands among the posts already waiting. A 9+ must beat what the author already has.
+- Interactive run only (`/shippost` typed by the author, no generate.sh): after writing the batch, run `node <repo>/app/scripts/board-merge.mjs --batch <absolute path of the batch file>`. It is safe to run twice.
 
 ## Step 8 — Finish
 
