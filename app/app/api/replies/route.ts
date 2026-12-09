@@ -26,7 +26,8 @@ export async function POST(req: Request) {
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   if (!isUrn(b.urn)) return bad("invalid urn");
   const urn = b.urn;
-  const key = text(b.key, 300);
+  // Never trimmed: a key is "profile:" plus the first 60 characters, which can end on a space.
+  const key = typeof b.key === "string" ? b.key.slice(0, 300) : "";
   try {
     if (b.action === "load") return NextResponse.json({ thread: await draftReplies(await refreshThread(urn)) });
     const t = readThread(urn);

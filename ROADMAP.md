@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## fix(replies): comments whose key ends on a space could not be answered (2026-12-09)
+
+**Problem:** "no such comment: reload the comments" on some comments, even after a reload. A comment key is "profile:" plus the first 60 characters of the comment; when the 60th was a space, the route trimmed it off the key it received, so it never matched.
+
+**Solution:** The route no longer trims the key. All 11 comments of the test post now resolve.
+
+**Files changed:** app/app/api/replies/route.ts, ROADMAP.md
+
 ## feat(replies): say when a reply is being posted, and confirm with a toast (2026-12-09)
 
 **Problem:** "Post this answer" showed "Working…" for about a minute (a hidden browser posts it), then the comment silently moved to the hidden answered list: no sign it had worked.
