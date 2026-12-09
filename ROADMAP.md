@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## fix(replies): "Show answered" puts the answered comments where you can see them (2026-12-09)
+
+**Problem:** The toggle appended the answered comments below every open one, off screen, so it looked dead; and a comment answered on LinkedIn directly showed no reply.
+
+**Solution:** Answered comments now list first, right under the toggle, each with the reply: the one posted from shippost, else your own LinkedIn comment that opens with their name.
+
+**Files changed:** app/components/RepliesBoard.tsx, ROADMAP.md
+
 ## fix(replies): comments whose key ends on a space could not be answered (2026-12-09)
 
 **Problem:** "no such comment: reload the comments" on some comments, even after a reload. A comment key is "profile:" plus the first 60 characters of the comment; when the 60th was a space, the route trimmed it off the key it received, so it never matched.

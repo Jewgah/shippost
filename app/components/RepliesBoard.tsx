@@ -172,7 +172,8 @@ export default function RepliesBoard({ posts, initial }: { posts: PostRef[]; ini
             </div>
             {!open.length && <p className="text-sm text-muted">Every comment has an answer.</p>}
             <ul className="space-y-4">
-              {[...open, ...(showAnswered ? done : [])].map((c) => {
+              {/* Answered first: appended at the end they landed below the fold and the toggle looked dead. */}
+              {[...(showAnswered ? done : []), ...open].map((c) => {
                 const value = edits[c.key] ?? c.draft ?? "";
                 const busy = busyKey === c.key;
                 return (
@@ -185,8 +186,13 @@ export default function RepliesBoard({ posts, initial }: { posts: PostRef[]; ini
                     </div>
                     <div className="line-clamp-1 text-xs text-muted">{c.headline}</div>
                     <p className="mt-2 whitespace-pre-wrap text-sm text-fg">{c.text}</p>
-                    {c.postedReply ? (
-                      <p className="mt-3 rounded-xl bg-accent/10 p-3 text-sm text-fg">↳ {c.postedReply}</p>
+                    {c.postedReply || c.answered ? (
+                      <p className="mt-3 rounded-xl bg-accent/10 p-3 text-sm text-fg">
+                        ↳{" "}
+                        {c.postedReply ??
+                          // Answered on LinkedIn directly: your comment that opens with their name.
+                          (thread.comments.find((m) => m.mine && c.author && m.text.startsWith(c.author))?.text.slice(c.author.length).trim() || "answered on LinkedIn")}
+                      </p>
                     ) : (
                       !c.answered && (
                         <div className="mt-3 rounded-xl border border-border bg-bg p-3">
