@@ -41,7 +41,7 @@ export async function viralIdeas(note: string, images: string[]): Promise<Idea[]
   const stats = read(path.join(c.resolved.draftsDir, ".linkedin", "stats.md"));
   const prompt = [
     `You draft the author's NEXT LinkedIn post for their personal profile. The author: ${c.author.name}. ${c.author.bio}`,
-    `The recipe that went viral for them (14,659 impressions vs ~150 for everything else): ~60 to 120 words, first person singular, a little raw (typos are fine), reacting to something the dev/AI crowd is passing around, naming a feeling in one sticky phrase (theirs was "becoming a meat proxy"), showing what they actually built or do about it, ending on an honest question to other devs. No hashtags, no links, no brand tagline, no "we". No em dashes, en dashes or arrows.`,
+    `The recipe that went viral for them (14,659 impressions vs ~150 for everything else): ~60 to 120 words, first person singular, a little raw (typos are fine), reacting to something the dev/AI crowd is passing around, naming a feeling in one sticky phrase (theirs was "becoming a meat proxy"), showing what they actually built or do about it, ending on an honest question to other devs. LAYOUT: one or two short sentences per line and a blank line between lines (write \\n\\n in the JSON string), the way LinkedIn posts that travel look; never one block of text. No hashtags, no links, no brand tagline, no "we". No em dashes, en dashes or arrows.`,
     stats ? `\nTheir real numbers:\n${stats}` : "",
     scrub.length ? `\nNever mention: ${scrub.join(", ")}.` : "",
     images.length ? `\nScreenshots the author pasted (Read each one, it is what they are reacting to):\n${images.map((p) => `- ${p}`).join("\n")}` : "",
@@ -50,7 +50,19 @@ export async function viralIdeas(note: string, images: string[]): Promise<Idea[]
     `Give 3 DIFFERENT angles. Answer with JSON only: [{"topic": "2 to 4 words", "post": "the ready post", "why": "one line, why it should travel", "visual": "what image to attach (prefer the screenshot itself)"}]`,
   ].join("\n");
   const out = firstJson<Idea[]>(await askClaude(prompt, { readDirs: images.length ? [feedDir()] : [] }));
-  return out.filter((i) => i && typeof i.post === "string" && i.post.trim()).slice(0, 3);
+  return out
+    .filter((i) => i && typeof i.post === "string" && i.post.trim())
+    .slice(0, 3)
+    .map((i) => ({ ...i, post: airy(i.post) }));
+}
+
+/** LinkedIn layout: short lines, a blank line between thoughts. A post that came back as one block
+ *  is broken after each sentence; one that already has line breaks is left as written. */
+export function airy(post: string): string {
+  const t = post.trim();
+  if (t.includes("\n")) return t;
+  // ponytail: sentence split on . ! ? (plus one closing quote or bracket) followed by a space; "e.g. x" would split, rare in a post.
+  return t.split(/(?<=[.!?]['"’”)]?)\s+(?=\S)/).join("\n\n");
 }
 
 /** Append an idea to the newest top list as its last option, so the board and the auto-poster see it. */

@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## fix(ideas): viral ideas come out with LinkedIn line breaks (2026-12-09)
+
+**Problem:** A post from the 💡 button came back as one block of text.
+
+**Solution:** The prompt asks for short lines with a blank line between them, and `airy()` breaks a one-block answer after each sentence (tested).
+
+**Files changed:** app/lib/ideas.ts, app/test/ideasAiry.test.ts, ROADMAP.md
+
 ## feat(board): a dropdown to switch between the Top 10 and the viral ideas (2026-12-09)
 
 **Problem:** An idea added from the 💡 button was appended as "option 25", at the bottom of the bench, out of sight.
