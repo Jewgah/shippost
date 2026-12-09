@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(drafts): an "Answer comments" button next to "Viral next post idea" (2026-12-09)
+
+**Problem:** The comment-reply page was only reachable from a top-bar icon and the stats page.
+
+**Solution:** A button beside the idea and Generate buttons on the drafts panel opens it (LinkedIn channel only).
+
+**Files changed:** app/components/GeneratePanel.tsx, ROADMAP.md
+
 ## feat(linkedin): answer comments with drafted replies, a viral-idea button, and a notification click that finds the open tab (2026-12-09)
 
 **Problem:** Replying to comments on a post that took off meant answering a dozen people by hand. There was no quick way to turn a screenshot of something trending into a post in the viral recipe. A notification click opened yet another Chrome window instead of the shippost tab already open on another desktop. The board previewed posts as the company page and attached a link card as the first comment to every post.

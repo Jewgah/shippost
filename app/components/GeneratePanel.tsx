@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import FolderPicker from "./FolderPicker";
 import IdeaButton from "./IdeaButton";
@@ -178,6 +179,14 @@ export default function GeneratePanel({ channel = "linkedin" }: { channel?: Chan
               {phase === "error" && error && <p className="mt-1 text-sm text-red-400">{error}</p>}
             </div>
             <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            {channel === "linkedin" && (
+              <Link
+                href="/replies"
+                className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-border px-4 py-2.5 text-sm font-semibold text-fg transition hover:border-accent hover:text-accent"
+              >
+                <span aria-hidden>💬</span> Answer comments
+              </Link>
+            )}
             {channel === "linkedin" && <IdeaButton />}
             <motion.button
               onClick={generate}
