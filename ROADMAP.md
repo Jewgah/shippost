@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(voice): learn the author's voice from the viral post and their own edits (2026-12-10)
+
+**Problem:** The engine only had a written voice description, so drafts drifted from how the author really writes, and nothing recorded what the author cuts or adds before publishing.
+
+**Solution:** Every hand edit sent through the add-to-queue request (personal mode, text different from the draft) and every kept AI edit appends one {at, draft, option, before, after} line to `<draftsDir>/.linkedin/voice-edits.jsonl`. `engine/harvest.sh` prints a "YOUR VOICE - REAL EXAMPLES" section with the full text (cut at 1500 characters) of the top 2 native posts by impressions from stats.json, shares excluded, and the last 5 edits as BEFORE/AFTER pairs; it prints nothing when neither exists and never aborts. `engine/SKILL.md` tells the engine to imitate them and that they win over the written voice rules. The viral idea prompt now carries the top native post as the voice example. The logic lives in one module shared by the scripts, routes and tests.
+
+**Files changed:** app/scripts/voice-examples.mjs (new), app/test/voiceExamples.test.ts (new), app/test/loopit-sp02-voice-edits.test.ts (new), app/test/loopit-sp02-harvest-voice.test.ts (new), app/test/loopit-sp02-viral-voice.test.ts (new), app/app/api/linkedin/route.ts, app/app/api/edit/route.ts, app/lib/ideas.ts, engine/harvest.sh, engine/SKILL.md, ROADMAP.md
+
 ## feat(board): the board is personal-only, no page comment or repost leftovers (2026-12-09)
 
 **Problem:** Posts now go out natively on the personal profile, but the dashboard board still showed a "Page comment" card picker above "Your comment" (even for a post with no first comment) and a "Your repost" caption, both company-page leftovers.

@@ -226,6 +226,17 @@ if [ -f "$BOOST_DIR/.linkedin/stats.md" ]; then
   cat "$BOOST_DIR/.linkedin/stats.md"
 fi
 
+# ---------- YOUR VOICE - REAL EXAMPLES: top native posts + the author's own edits ----------
+# Fail-soft: no node, no files or a corrupt file prints nothing and never aborts the harvest.
+# LinkedIn voice only: the X channel has its own corpus.
+if [ "$CHANNEL" != "x" ] && command -v node >/dev/null 2>&1; then
+  VOICE_EX="$(node "$SELF_DIR/../app/scripts/voice-examples.mjs" "$BOOST_DIR" 2>/dev/null || true)"
+  if [ -n "$VOICE_EX" ]; then
+    echo
+    echo "$VOICE_EX"
+  fi
+fi
+
 # ---------- VOICE SAMPLE (optional) ----------
 if [ -f "$VOICE_SAMPLE" ]; then
   echo

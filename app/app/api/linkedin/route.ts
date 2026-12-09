@@ -9,6 +9,7 @@ import { parseDraft } from "@/lib/draftParser";
 import { defaultComment, defaultPageComment } from "@/lib/firstComment";
 import { cardByGif, cardGif, findCard } from "@/lib/commentCards";
 import { recordPick } from "@/lib/voice";
+import { appendVoiceEdit } from "@/scripts/voice-examples.mjs";
 import { STALE_MS } from "@/lib/runLock";
 import { comfyBaseUrl } from "@/lib/comfy";
 import { spawnDetached } from "@/lib/spawnDetached";
@@ -177,6 +178,8 @@ async function addToQueue(b: Record<string, unknown>) {
     }
   }
   writeItem(item);
+  // The text the author sends vs the draft's: a hand edit, kept as a voice example (only when it differs).
+  if (mode === "personal") appendVoiceEdit(c.resolved.draftsDir, { draft: date, option, before: opt.companyPost, after: text });
 
   // Adding is the deliberate click that may start ComfyUI, like "Render image". The URL is
   // resolved here and passed down so the renderer probes the same engine this app would.

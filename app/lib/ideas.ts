@@ -4,6 +4,7 @@ import { boardId } from "@/scripts/board.mjs";
 import path from "node:path";
 import { loadConfig } from "@/lib/config";
 import { askClaude, firstJson } from "@/lib/claude";
+import { readTopNative } from "@/scripts/voice-examples.mjs";
 
 export interface Idea {
   topic: string;
@@ -40,9 +41,11 @@ export async function viralIdeas(note: string, images: string[]): Promise<Idea[]
   const c = loadConfig();
   const scrub = [...c.scrub.clientNames, ...c.scrub.extraTerms].filter(Boolean);
   const stats = read(path.join(c.resolved.draftsDir, ".linkedin", "stats.md"));
+  const top = readTopNative(c.resolved.draftsDir, 1)[0];
   const prompt = [
     `You draft the author's NEXT LinkedIn post for their personal profile. The author: ${c.author.name}. ${c.author.bio}`,
     `The recipe that went viral for them (14,659 impressions vs ~150 for everything else): ~60 to 120 words, first person singular, a little raw (typos are fine), reacting to something the dev/AI crowd is passing around, naming a feeling in one sticky phrase (theirs was "becoming a meat proxy"), showing what they actually built or do about it, ending on an honest question to other devs. LAYOUT: one or two short sentences per line and a blank line between lines (write \\n\\n in the JSON string), the way LinkedIn posts that travel look; never one block of text. No hashtags, no links, no brand tagline, no "we". No em dashes, en dashes or arrows.`,
+    top ? `\nTheir best post, in their own words (imitate its rhythm and word choice, do not copy its content):\n${top.text.slice(0, 1500)}` : "",
     stats ? `\nTheir real numbers:\n${stats}` : "",
     scrub.length ? `\nNever mention: ${scrub.join(", ")}.` : "",
     images.length ? `\nScreenshots the author pasted (Read each one, it is what they are reacting to):\n${images.map((p) => `- ${p}`).join("\n")}` : "",

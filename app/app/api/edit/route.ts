@@ -7,6 +7,8 @@ import { blockCrossSite } from "@/lib/guard";
 import { cleanField } from "@/lib/steering";
 import { isDraftId } from "@/lib/draftId";
 import { channelPaths, resolveChannel } from "@/lib/channel";
+import { appendVoiceEdit } from "@/scripts/voice-examples.mjs";
+import { parseDraft } from "@/lib/draftParser";
 import { acquireRunLock, releaseRunLock } from "@/lib/runLock";
 
 export const runtime = "nodejs";
@@ -48,6 +50,16 @@ export async function POST(req: Request) {
   const token = acquireRunLock(lock);
   if (!token) return NextResponse.json({ started: false, running: true });
 
+  // Section A of the option, to log the author's kept AI edit as a voice example (LinkedIn, free-form edits only).
+  const optionText = () => {
+    try {
+      return parseDraft(fs.readFileSync(file, "utf8")).options.find((o) => o.n === option)?.companyPost ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const textBefore = channel === "linkedin" && !company ? optionText() : null;
+
   const script = path.join(resolved.repoRoot, "engine", "edit.sh");
   const child = spawn("bash", [script], {
     cwd: resolved.repoRoot,
@@ -71,9 +83,14 @@ export async function POST(req: Request) {
     releaseRunLock(lock, token); // compare-and-delete: never unlinks a newer run's lock
   };
   child.on("error", (err) => finish(false, { error: String(err) }));
-  child.on("close", (code) =>
-    finish(code === 0, code === 3 ? { code, error: "The AI answered but the draft was not changed. Try again; details in drafts/.run.log" } : { code })
-  );
+  child.on("close", (code) => {
+    // Logged before the result file exists, so a poller that sees "done" can rely on the line.
+    if (code === 0 && textBefore !== null) {
+      const after = optionText();
+      if (after !== null) appendVoiceEdit(resolved.draftsDir, { draft: date, option, before: textBefore, after });
+    }
+    finish(code === 0, code === 3 ? { code, error: "The AI answered but the draft was not changed. Try again; details in drafts/.run.log" } : { code });
+  });
 
   return NextResponse.json({ started: true, running: true, date, option });
 }

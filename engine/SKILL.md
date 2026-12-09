@@ -31,6 +31,7 @@ Read all of it:
 - **YOUR RECENT LINKEDIN POSTS** (if present): match that voice and do **not** repeat those themes,
 - **YOUR POST PERFORMANCE** (if present): the author's real LinkedIn numbers, top and weakest posts and what the medians say. **Write more like the top posts, follow every line under "So:", and never repeat a pattern of the weakest posts.** It outranks any rule in this file when the two disagree, as long as its sample is stated.
 - **FEED ITEMS** (if present): screenshots or pasted posts the author saved for the `react-to-the-feed` pillar. Read each image.
+- **YOUR VOICE - REAL EXAMPLES** (if present): the author's top native posts by impressions in full, and their own recent edits as BEFORE/AFTER pairs,
 - an optional voice sample.
 
 Note: the AI cannot see the author's live LinkedIn profile or published posts (login wall / HTTP 999). This profile context + the imported recent posts are how it "sees" them — keep them current for best results.
@@ -80,6 +81,7 @@ For every option write:
    - **Vary across the batch**: the 5 options' star slots must not share one style (not five paint-splash pieces) — rotate styles, eras, and metaphor types.
 
 **Voice rules (strict):**
+- **Imitate YOUR VOICE - REAL EXAMPLES when the harvest has that section**: their rhythm (line length, where the blank lines fall), their word choice, and what the author cut or added in each BEFORE/AFTER edit (repeat their cuts, never re-add what they removed). These real examples win over the written voice description in this file on any conflict.
 - **First person singular, always** ("I built", "it scares me", "honestly"). Never "we", "our team", "at <brand> we". The author works alone and this is his profile.
 - Talk like a dev telling a friend, not like a company: short, casual, a little imperfect. Confess a feeling ("it is mine to be honest"). One small playful line is good ("small bonus, I feel like Ironman").
 - **Never a brand tagline or a moral about the brand** ("That is what a frictionless engine means", "precision you never notice"). Posts in that voice got 150 to 220 impressions.
