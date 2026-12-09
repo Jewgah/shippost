@@ -98,11 +98,18 @@ export function readPublished(draftsDir) {
     const it = readJson(path.join(dir, f));
     if (!it || it.status !== 'posted' || typeof it.text !== 'string' || typeof it.draft !== 'string') continue;
     if (!mds.has(it.draft)) {
-      try {
-        mds.set(it.draft, fs.readFileSync(path.join(draftsDir, `${path.basename(it.draft).replace(/\.md$/, '')}.md`), 'utf8'));
-      } catch {
-        mds.set(it.draft, '');
+      const file = `${path.basename(it.draft).replace(/\.md$/, '')}.md`;
+      let md = '';
+      // archive-drafts.mjs moves old batches to archive/: a posted item keeps its predicted score
+      for (const d of [draftsDir, path.join(draftsDir, 'archive')]) {
+        try {
+          md = fs.readFileSync(path.join(d, file), 'utf8');
+          break;
+        } catch {
+          /* try the next folder */
+        }
       }
+      mds.set(it.draft, md);
     }
     out.push({ topic: it.topic ?? '', pillar: it.pillar ?? '', score: optionScore(mds.get(it.draft), Number(it.option)), text: it.text });
   }

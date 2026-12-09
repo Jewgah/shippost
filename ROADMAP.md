@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(drafts): archive batches older than 30 days instead of letting the list grow forever (2026-12-10)
+
+**Problem:** Every generation adds a batch file to the drafts folder and nothing ever leaves it, so the dashboard's "Older drafts" list grows without end.
+
+**Solution:** New app/scripts/archive-drafts.mjs moves (renameSync, never delete, never onto an existing file) top-level batch files whose NAME date is more than 30 days old into <draftsDir>/archive/. Never moved: the board, any *_top*.md list, recent-posts.md, non-batch names, subfolders, and a batch named by a queue item that is queued, posting or failed (a posted item does not hold its batch). `--dry-run` only lists; an unknown flag prints usage and exits non-zero; a relative or missing draftsDir, or an unreadable queue item, moves nothing. A name already in archive/ is left in place with one line saying so. The engine's generate script runs it after the board merge, fail-soft. The dashboard counts only batches still in the folder under "Older drafts" and shows "N archived"; readDraft falls back to archive/ (read-only) so a posted item's draft link still opens; readPublished in score-check.mjs does the same so a posted item keeps its predicted score. boardId takes an optional writePointer flag so the archive script never creates the .board file.
+
+**Files changed:** app/scripts/archive-drafts.mjs (new), app/test/archiveDrafts.test.ts (new), app/scripts/board.mjs, app/scripts/score-check.mjs, app/lib/drafts.ts, app/app/page.tsx, engine/generate.sh, ROADMAP.md
+
 ## feat(feed): scan the Hacker News front page for the react-to-the-feed pillar (2026-12-10)
 
 **Problem:** The react-to-the-feed pillar was the top performer but only had material when the author pasted a screenshot by hand, so most runs skipped it.

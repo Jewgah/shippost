@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getStatus, listDrafts, readDraft, renderedVisualOptions } from "@/lib/drafts";
+import { archivedCount, getStatus, listDrafts, readDraft, renderedVisualOptions } from "@/lib/drafts";
 import { pickData, rejectedOptionsByDraftId } from "@/lib/voice";
 import { listQueue } from "@/lib/linkedinQueue";
 import DraftList from "@/components/DraftList";
@@ -30,6 +30,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
   const merged = (id: string) => Boolean(topDraft?.options.some((o) => o.raw.includes(`_Source:_ ${id}.md option `)));
   const recent = top ? drafts.filter((d) => d.date > top.date && !merged(d.date)) : drafts;
   const older = top ? drafts.filter((d) => d.date < top.date || (d.date > top.date && merged(d.date))) : [];
+
+  const archived = archivedCount();
 
   return (
     <div>
@@ -72,6 +74,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
           </div>
         </details>
       )}
+      {archived > 0 && <p className="mt-2 text-xs text-muted">{archived} archived</p>}
     </div>
   );
 }

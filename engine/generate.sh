@@ -271,6 +271,9 @@ merge_into_board() {
     return 0
   fi
   "$node_bin" "$CFG_ENGINE_DIR/../app/scripts/board-merge.mjs" --batch "$draft" >> "$LOG" 2>&1 || true
+  # Batches older than 30 days move to <draftsDir>/archive/ (never deleted, queued posts keep theirs).
+  # Fail-soft like the merge: a failure only leaves the old files where they are.
+  "$node_bin" "$CFG_ENGINE_DIR/../app/scripts/archive-drafts.mjs" >> "$LOG" 2>&1 || true
 }
 
 if [ "$rc" -eq 0 ] && [ -f "$draft" ]; then

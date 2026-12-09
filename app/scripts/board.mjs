@@ -14,7 +14,7 @@ const HEADER = /^## (?:⭐ )?Option (\d+) /;
 const isTop = (f) => /_top\d*\.md$/.test(f);
 
 /** The board's draft id (file name without .md), or null when no list exists yet. */
-export function boardId(draftsDir) {
+export function boardId(draftsDir, { writePointer = true } = {}) {
   const pointer = join(draftsDir, '.board');
   try {
     const id = readFileSync(pointer, 'utf8').trim();
@@ -29,7 +29,7 @@ export function boardId(draftsDir) {
     return null;
   }
   const id = files.filter(isTop).sort().pop()?.slice(0, -3) ?? null; // first run: adopt the newest list
-  if (id) {
+  if (id && writePointer) {
     try {
       writeFileSync(pointer, id + '\n');
     } catch {

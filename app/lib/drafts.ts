@@ -66,7 +66,11 @@ export function listDrafts(picked?: Record<string, number[]>, channel: Channel =
 export function readDraft(date: string, channel: Channel = "linkedin"): Draft | null {
   if (!isDraftId(date)) return null; // guard against path traversal
   const file = path.join(channelDir(channel), `${date}.md`);
-  if (!fs.existsSync(file)) return null;
+  if (!fs.existsSync(file)) {
+    // An old batch moved to archive/ (scripts/archive-drafts.mjs) stays readable, e.g. from a posted queue item's link. Read-only: never normalized or edited there.
+    const archived = path.join(channelDir(channel), "archive", `${date}.md`);
+    return channel === "linkedin" && fs.existsSync(archived) ? parseDraft(fs.readFileSync(archived, "utf8")) : null;
+  }
   // Freeze slipped generic headers into explicit `Option N` BEFORE the user can pick/reject/
   // edit/delete — the option number is the join identity for all of those, and position-derived
   // numbers would shift after a delete. The draft page (this read) is the only place those
@@ -193,6 +197,15 @@ export interface Status {
   /** brand.siteUrl and brand.landingUrl: the default first comment picks one (lib/firstComment.ts). */
   commentLinks: CommentLinks;
   recentPostCount: number;
+}
+
+/** How many batch files archive/ holds (moved there by scripts/archive-drafts.mjs); they are not listed as drafts. */
+export function archivedCount(): number {
+  try {
+    return fs.readdirSync(path.join(channelDir("linkedin"), "archive")).filter((f) => f.endsWith(".md") && isDraftId(f.slice(0, -3))).length;
+  } catch {
+    return 0;
+  }
 }
 
 export function getStatus(): Status {
