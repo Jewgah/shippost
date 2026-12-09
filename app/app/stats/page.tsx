@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { readStats } from "@/lib/stats";
+import { loadConfig } from "@/lib/config";
+import { readScoreCheck } from "@/scripts/score-check.mjs";
 import RefreshStats from "@/components/RefreshStats";
 
 export const dynamic = "force-dynamic";
@@ -9,6 +11,7 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 export default function StatsPage() {
   const { stats, error } = readStats();
   const s = stats?.analysis.summary;
+  const check = stats ? readScoreCheck(loadConfig().resolved.draftsDir, stats.posts) : null;
   const max = Math.max(1, ...(stats?.posts.map((p) => p.impressions) ?? [1]));
   return (
     <div className="mx-auto max-w-4xl">
@@ -58,6 +61,37 @@ export default function StatsPage() {
               </>
             )}
           </section>
+
+          {check && (
+            <section className="mt-8">
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Score check</h2>
+              {!check.enough ? (
+                <p className="mt-2 text-sm text-muted">Not enough data yet: {check.rows.length} matched post{check.rows.length === 1 ? "" : "s"}, 3 needed.</p>
+              ) : (
+                <>
+                  <p className="mt-2 text-xs text-muted">Predicted score against real impressions. Ratio is to your median of {fmt(check.overall)}.</p>
+                  <ul className="mt-2 divide-y divide-border text-sm text-fg">
+                    {check.rows.map((r, i) => (
+                      <li key={i} className="flex flex-wrap justify-between gap-x-4 py-2">
+                        <span>{r.topic} <span className="text-muted">({r.pillar})</span></span>
+                        <span className="font-mono">{(r.score ?? 0).toFixed(1)}/10 · {fmt(r.impressions)} · {r.ratio === null ? "-" : `${r.ratio.toFixed(1)}x`}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {check.pillars.length > 0 && (
+                    <ul className="mt-3 space-y-1 text-sm text-fg">
+                      {check.pillars.map((p) => (
+                        <li key={p.pillar}>
+                          {p.pillar}: average score {p.avgScore.toFixed(1)}, median {fmt(p.medianImpressions)} impressions ({p.n} posts)
+                          {p.overRated && <strong className="ml-2 text-red-500">over-rated</strong>}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+            </section>
+          )}
 
           <section className="mt-8">
             <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Posts</h2>

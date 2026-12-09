@@ -19,21 +19,25 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { analyze, quickLine, toMarkdown } from './stats-insights.mjs';
+import { readScoreCheck, scoreCheckLines } from './score-check.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PROFILE_DIR = join(homedir(), '.shippost', 'linkedin-profile');
 const expandTilde = (p) => (p === '~' ? homedir() : p.startsWith('~/') ? join(homedir(), p.slice(2)) : p);
-let cfg = {};
-try {
-  cfg = JSON.parse(readFileSync(process.env.SHIPPOST_CONFIG ? expandTilde(process.env.SHIPPOST_CONFIG) : join(ROOT, 'config.json'), 'utf8'));
-} catch {
-  /* defaults */
-}
-const DIR = join(expandTilde(cfg.output?.draftsDir ?? '~/Downloads/shippost-drafts'), '.linkedin');
+// Read per call (not at import) so a caller that sets SHIPPOST_CONFIG after importing still gets its own folder.
+const drafts = () => {
+  let cfg = {};
+  try {
+    cfg = JSON.parse(readFileSync(process.env.SHIPPOST_CONFIG ? expandTilde(process.env.SHIPPOST_CONFIG) : join(ROOT, 'config.json'), 'utf8'));
+  } catch {
+    /* defaults */
+  }
+  return expandTilde(cfg.output?.draftsDir ?? '~/Downloads/shippost-drafts');
+};
 const log = (...m) => console.log(new Date().toISOString(), ...m);
 const fail = (msg, code = 1) => {
-  mkdirSync(DIR, { recursive: true });
-  writeFileSync(join(DIR, 'stats.err'), `${new Date().toISOString()} ${msg}\n`);
+  mkdirSync(join(drafts(), '.linkedin'), { recursive: true });
+  writeFileSync(join(drafts(), '.linkedin', 'stats.err'), `${new Date().toISOString()} ${msg}\n`);
   console.error(msg);
   process.exit(code);
 };
@@ -92,16 +96,24 @@ async function scrape() {
   }
 }
 
+/** Writes stats.json, stats.md (with the Score check lines), the history line; never touches LinkedIn. */
+export function writeStats(posts, fetchedAt) {
+  const DRAFTS = drafts();
+  const DIR = join(DRAFTS, '.linkedin');
+  const analysis = analyze(posts);
+  mkdirSync(DIR, { recursive: true });
+  writeFileSync(join(DIR, 'stats.json'), JSON.stringify({ fetchedAt, posts, analysis }, null, 2));
+  // The scorer's blind spots go into the harvest so the generator scores an over-rated pillar lower.
+  writeFileSync(join(DIR, 'stats.md'), `${[toMarkdown(analysis, fetchedAt), ...scoreCheckLines(readScoreCheck(DRAFTS, posts))].join('\n')}\n`);
+  appendFileSync(join(DIR, 'stats-history.jsonl'), `${JSON.stringify({ fetchedAt, ...analysis.summary })}\n`);
+  rmSync(join(DIR, 'stats.err'), { force: true });
+  return { analysis };
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const raw = await scrape();
   if (!raw.length) fail('found 0 own posts with impressions on the activity page');
   const posts = raw.map(({ id, ...p }) => ({ urn: `urn:li:activity:${id}`, date: urnDate(id), ...p }));
-  const fetchedAt = new Date().toISOString();
-  const analysis = analyze(posts);
-  mkdirSync(DIR, { recursive: true });
-  writeFileSync(join(DIR, 'stats.json'), JSON.stringify({ fetchedAt, posts, analysis }, null, 2));
-  writeFileSync(join(DIR, 'stats.md'), `${toMarkdown(analysis, fetchedAt)}\n`);
-  appendFileSync(join(DIR, 'stats-history.jsonl'), `${JSON.stringify({ fetchedAt, ...analysis.summary })}\n`);
-  rmSync(join(DIR, 'stats.err'), { force: true });
+  const { analysis } = writeStats(posts, new Date().toISOString());
   log(`stats: ${posts.length} posts. ${quickLine(analysis)}`);
 }

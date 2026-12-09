@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(stats): score check, compare each post's predicted score with its real impressions (2026-12-10)
+
+**Problem:** The drafting engine ranks options with a score out of 10, but nothing checked whether a high score really meant more reach, so a pillar the scorer loves but readers ignore kept being rated high.
+
+**Solution:** Published queue items are matched to their stats row by the first 60 normalized characters of the text (the stats post's text, or its sharedText for a repost; a cut-short scrape still matches on its shared prefix of at least 20 characters; each stats post is used once, tracked by object since urns can repeat). The /stats page gets a "Score check" section: one row per matched post (topic, pillar, predicted score, impressions, ratio to the median) and one line per pillar with 2+ matched posts, flagged "over-rated" when its median impressions are under half the overall median and its average score is 9 or more. With fewer than 3 matched posts it says there is not enough data yet. `writeStats(posts, fetchedAt)` is now exported from linkedin-stats.mjs (the main run uses it, nothing new touches LinkedIn) and adds one "Score check" line per over-rated pillar to stats.md, which the harvest reads so the generator scores that pillar lower.
+
+**Files changed:** app/scripts/score-check.mjs (new), app/scripts/linkedin-stats.mjs, app/app/stats/page.tsx, app/test/scoreCheck.test.ts (new), app/test/loopit-sp05-score-check-page.test.ts (new), app/test/loopit-sp05-stats-md.test.ts (new), ROADMAP.md
+
 ## feat(media): check a generated image before showing it and regenerate once if needed (2026-12-10)
 
 **Problem:** "Generate image" showed whatever the render produced, even when the image was garbled or missed the post's point, and the author had to notice and ask for a change by hand.
