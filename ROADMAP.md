@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## test(smoke): add a read-only browser smoke test of the main screens, `npm run smoke` (2026-12-10)
+
+**Problem:** A UI change could break a screen (a menu that no longer opens, a toggle that adds cards at the bottom, a console error) and nobody would know until the author clicked through the live app by hand.
+
+**Solution:** New app/scripts/smoke.mjs drives a headless Chromium (fresh context, never the LinkedIn profile) against SMOKE_BASE (default http://localhost:3030). A data array of pages and widgets checks that /, /stats, /replies and /settings answer 200 with no console or uncaught error, the board has "Which list", "Generate media" opens 3 choices and the marketing-studio submenu lists every type in lib/videoKinds.ts, "Viral next post idea" opens, and "Show answered" inserts the answered cards at the top of the list. It never clicks anything that posts, renders or asks the AI. A route handler on the context, installed before the first navigation, aborts every non-GET/HEAD request and reports it as a FAIL (the replies board's own on-load POST /api/replies load is aborted and only noted). Every failure is one FAIL line, the run keeps going; exit 0 "smoke: N checks passed", 1 on failures, 2 when the app is not running. An all-posted board prints skip lines instead of failing.
+
+**Files changed:** app/scripts/smoke.mjs (new), app/package.json, README.md, ROADMAP.md
+
 ## feat(drafts): archive batches older than 30 days instead of letting the list grow forever (2026-12-10)
 
 **Problem:** Every generation adds a batch file to the drafts folder and nothing ever leaves it, so the dashboard's "Older drafts" list grows without end.

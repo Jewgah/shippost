@@ -132,6 +132,33 @@ bash scripts/doctor.sh
 First launch walks you through importing your LinkedIn posts — see
 [`docs/linkedin-export.md`](docs/linkedin-export.md).
 
+## Smoke test the app
+
+With the app running (`npm run dev`), run this after a UI change and before a push:
+
+```bash
+cd app && npm run smoke        # SMOKE_BASE=http://localhost:3030 by default
+```
+
+It opens a headless Chromium on /, /stats, /replies and /settings and checks that each page
+answers 200 with no console or uncaught error, that the board has its list dropdown, that
+"Generate media" opens its 3 choices and the marketing-studio submenu lists every video type,
+that "Viral next post idea" opens, and that "Show answered" adds the answered cards right under
+its toggle. Add a screen or widget as one entry in the `PAGES` array of `app/scripts/smoke.mjs`.
+
+It is **read-only**, because the app behind that port holds your real drafts and a LinkedIn
+session: it uses a fresh browser (never your LinkedIn profile), only opens menus (it never clicks
+a button that posts, renders or calls the AI), and aborts every request that is not GET or HEAD.
+Any such request the pages attempt is a failure; the replies page's own on-load read
+(`POST /api/replies` with `load`) is aborted too but only noted. An empty board ("Every pick is
+posted") has no list dropdown and no "Generate media" button, so it fails those two checks by
+design: refill the board with /shippost first. The only skip is /replies with no answered
+comments (there is no toggle to test).
+
+Exit codes: `0` all checks passed ("smoke: N checks passed"), `1` at least one line starting with
+`FAIL` (the run keeps going and prints every failure), `2` the app is not running at that address
+(or Chromium is missing: `npx playwright install chromium`).
+
 ## Generate drafts
 
 - **From the app (easiest):** click **Generate drafts** on the home screen. It runs the
