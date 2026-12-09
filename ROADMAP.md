@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## fix(preview): the post preview shows the whole text (2026-12-09)
+
+**Problem:** The preview copied LinkedIn's fold and showed only line 1 plus "...see more", which hid almost all of a short-line post while reviewing it.
+
+**Solution:** The preview opens expanded.
+
+**Files changed:** app/components/LinkedInPreview.tsx, app/components/TopPicks.tsx (comment), ROADMAP.md
+
 ## feat(media): "Generate media" menu: image, motion design video, or a marketing-studio video type (2026-12-09)
 
 **Problem:** One "Make video" button, no way to ask for an image or a specific kind of video.

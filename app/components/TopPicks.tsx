@@ -336,7 +336,7 @@ export default function TopPicks({
                   rest of the option beside it, so nothing hides behind a scroll. */}
               <div className="grid gap-4 2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                 <div className="max-h-[calc(100vh-13rem)] overflow-y-auto">
-                  {/* key remounts the preview so the "see more" fold resets per post */}
+                  {/* key remounts the preview per post */}
                   <LinkedInPreview key={active.n} companyPost={active.companyPost} brandName={brandName} hasLogo={hasLogo} companyMode={false} authorName={authorName} hasAvatar={hasAvatar} {...media} />
                 </div>
                 <div className="space-y-3">

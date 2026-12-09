@@ -36,7 +36,8 @@ export default function LinkedInPreview({
   /** An attached video, in place of the image (muted autoplay, like the feed). */
   videoSrc?: string | null;
 }) {
-  const [open, setOpen] = useState(false);
+  // Open by default: this is where a post gets reviewed, so the whole text shows (the feed's fold is line 1).
+  const [open, setOpen] = useState(true);
   const lines = companyPost.split("\n");
   const firstLine = lines[0] ?? "";
   const hasMore = companyPost.trim().length > firstLine.trim().length;
