@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(replies): say when a reply is being posted, and confirm with a toast (2026-12-09)
+
+**Problem:** "Post this answer" showed "Working…" for about a minute (a hidden browser posts it), then the comment silently moved to the hidden answered list: no sign it had worked.
+
+**Solution:** The button says "Posting on LinkedIn… ~1 min", and a success toast names the commenter, says where the comment went, and links to the post.
+
+**Files changed:** app/components/RepliesBoard.tsx, ROADMAP.md
+
 ## feat(media): "AI suggest" fills the change request for a generated image or video (2026-12-09)
 
 **Problem:** Regenerating a media meant knowing what to ask for.

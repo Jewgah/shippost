@@ -40,6 +40,9 @@ export default function RepliesBoard({ posts, initial }: { posts: PostRef[]; ini
   const [thread, setThread] = useState<Thread | null>(null);
   const [loading, setLoading] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  // Posting runs a hidden browser for about a minute: say so, then confirm with a toast.
+  const [postingKey, setPostingKey] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [edits, setEdits] = useState<Record<string, string>>({});
@@ -88,7 +91,13 @@ export default function RepliesBoard({ posts, initial }: { posts: PostRef[]; ini
       return;
     }
     setArmed(null);
-    await act(c, { action: "post", text: edits[c.key] ?? c.draft ?? "" });
+    setPostingKey(c.key);
+    const ok = await act(c, { action: "post", text: edits[c.key] ?? c.draft ?? "" });
+    setPostingKey(null);
+    if (ok) {
+      setToast(`Posted under ${c.author}'s comment ✓ (it moved to "Show answered")`);
+      setTimeout(() => setToast(null), 8000);
+    }
   };
 
   const current = posts.find((p) => p.urn === urn);
@@ -98,6 +107,19 @@ export default function RepliesBoard({ posts, initial }: { posts: PostRef[]; ini
 
   return (
     <div className="grid gap-6 md:grid-cols-[260px_1fr]">
+      {toast && (
+        <div role="status" className="fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-xl border border-good/40 bg-surface px-4 py-3 text-sm text-fg shadow-glow">
+          <span>{toast}</span>
+          {urn && (
+            <a href={`https://www.linkedin.com/feed/update/${urn}/`} target="_blank" rel="noreferrer" className="font-semibold text-accent hover:underline">
+              See it
+            </a>
+          )}
+          <button type="button" onClick={() => setToast(null)} aria-label="Close" className="text-muted hover:text-fg">
+            ×
+          </button>
+        </div>
+      )}
       <aside className="space-y-1">
         <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Your posts</div>
         {posts.map((p) => (
@@ -189,7 +211,7 @@ export default function RepliesBoard({ posts, initial }: { posts: PostRef[]; ini
                               className={`ml-auto rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-50 ${armed === c.key ? "bg-red-500 text-white" : "text-[#06210f]"}`}
                               style={armed === c.key ? undefined : { background: "var(--good)" }}
                             >
-                              {busy ? "Working…" : armed === c.key ? "Click again to post on LinkedIn" : "Post this answer"}
+                              {postingKey === c.key ? "Posting on LinkedIn… ~1 min" : busy ? "Working…" : armed === c.key ? "Click again to post on LinkedIn" : "Post this answer"}
                             </button>
                           </div>
                         </div>
