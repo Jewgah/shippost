@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(media): "AI suggest" fills the change request for a generated image or video (2026-12-09)
+
+**Problem:** Regenerating a media meant knowing what to ask for.
+
+**Solution:** An "✨ AI suggest" button in About this media: Claude looks at the post and the image itself (Read on .visuals only; a video through its brief) and writes the change request, free to replace the concept entirely when it is weak. It fills the field; Regenerate stays the author's click.
+
+**Files changed:** app/app/api/media-about/route.ts, app/components/VideoStudio.tsx, ROADMAP.md
+
 ## fix(preview): the post preview shows the whole text (2026-12-09)
 
 **Problem:** The preview copied LinkedIn's fold and showed only line 1 plus "...see more", which hid almost all of a short-line post while reviewing it.

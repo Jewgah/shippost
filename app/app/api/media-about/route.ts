@@ -96,6 +96,7 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   const p = params(body.date, body.option);
   if (!p) return bad("invalid date or option");
+  if (body.action === "suggest") return suggest(p.date, p.option);
   const instruction = cleanField(body.instruction, 1000);
   if (!instruction) return bad("say what to change");
   const m = load(p.date, p.option);
@@ -120,4 +121,26 @@ export async function POST(req: Request) {
   const prompt = cleanField(line.trim().replace(/^["']|["']$/g, ""), 2000);
   if (!prompt) return bad("could not rewrite the prompt, try again", 502);
   return NextResponse.json({ kind: "image", prompt }); // /api/render records it when the client starts the render
+}
+
+/** "AI suggest": Claude looks at the post and the media itself (the image file; a video through its
+ *  brief) and writes the change request the author would want, free to throw the concept away. */
+async function suggest(date: string, option: number) {
+  const m = load(date, option);
+  if (!m?.kind) return bad("this post has no media yet", 404);
+  const brief = readJson(m.briefFile);
+  const out = await askClaude(
+    [
+      "You art-direct the media for a LinkedIn post (personal profile, a developer's raw first-person voice). Judge the current media against the post: does it make the post stop the scroll and land its point at a glance in a feed?",
+      `POST:\n${m.opt.companyPost}`,
+      m.kind === "image"
+        ? `CURRENT IMAGE: Read this file and look at it: ${m.png}\nIt was rendered from this prompt:\n${m.prompt}`
+        : `CURRENT VIDEO${readJson(m.jobFile)?.kind ? ` (a /${readJson(m.jobFile).kind} video)` : ""}, made from this brief:\n${brief ? JSON.stringify(brief) : "(no brief, the video tool picked the concept)"}`,
+      "Write the ONE change request the author should send to regenerate it. Be free and smart: if the concept is weak, unclear or off-message, replace it entirely with a better idea (say \"New concept: ...\"); if it works, name the precise fixes (what is unreadable, wrong, missing, off-style). Concrete, visual, 1 to 3 sentences, written as an instruction (\"Make...\", \"New concept: ...\"). Text inside an image renders badly, so avoid asking for written words in it. No dashes, no arrows, no markdown. Answer with the instruction only.",
+    ].join("\n\n"),
+    { readDirs: m.kind === "image" ? [path.dirname(m.png)] : [], timeoutMs: 180_000 },
+  );
+  const suggestion = cleanChatReply(out).trim().slice(0, 1000); // the cap a regenerate accepts
+  if (!suggestion) return bad("no suggestion came back, try again", 502);
+  return NextResponse.json({ suggestion });
 }

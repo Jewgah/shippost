@@ -114,6 +114,21 @@ export default function VideoStudio({ date, option, hasVideo, hasImage = false, 
       setErr(j.error || "Couldn't explain this media.");
     } else setAbout(j);
   };
+  const [suggesting, setSuggesting] = useState(false);
+  const suggest = async () => {
+    setSuggesting(true);
+    setErr(null);
+    try {
+      const r = await fetch("/api/media-about", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ date, option, action: "suggest" }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+      setChange(j.suggestion);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setSuggesting(false);
+    }
+  };
   const regenerate = async () => {
     if (!change.trim()) return;
     setAbout((a) => ({ ...a, loading: true }));
@@ -226,9 +241,14 @@ export default function VideoStudio({ date, option, hasVideo, hasImage = false, 
                   placeholder={about.kind === "video" ? "What to change in the video…" : "What to change: e.g. make the wallet obvious, photo not painting…"}
                   className="min-h-[2.5rem] flex-1 resize-y rounded-md border border-border bg-elevated px-2 py-1.5 text-xs text-fg placeholder:text-muted focus:border-accent focus:outline-none"
                 />
-                <button type="submit" disabled={about.loading || !change.trim()} className={`${btn} self-end bg-accent text-white hover:opacity-90`}>
-                  {about.loading ? "Working…" : `Regenerate ${about.kind}`}
-                </button>
+                <div className="flex flex-col gap-1.5 self-end">
+                  <button type="button" onClick={suggest} disabled={suggesting || about.loading} className={`${btn} border border-accent text-accent hover:bg-accent/10`}>
+                    {suggesting ? "Thinking… ~30 s" : "✨ AI suggest"}
+                  </button>
+                  <button type="submit" disabled={about.loading || suggesting || !change.trim()} className={`${btn} bg-accent text-white hover:opacity-90`}>
+                    {about.loading ? "Working…" : `Regenerate ${about.kind}`}
+                  </button>
+                </div>
               </form>
             </>
           )}
