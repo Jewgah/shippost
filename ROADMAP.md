@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(board): a dropdown to switch between the Top 10 and the viral ideas (2026-12-09)
+
+**Problem:** An idea added from the 💡 button was appended as "option 25", at the bottom of the bench, out of sight.
+
+**Solution:** The board title is now a dropdown: "Top 10 to post" (generated posts) or "Top N viral ideas" (posts added from the 💡 button, recognised by their source line). A list that empties switches to the other one.
+
+**Files changed:** app/components/TopPicks.tsx, app/components/IdeaButton.tsx, ROADMAP.md
+
 ## feat(drafts): an "Answer comments" button next to "Viral next post idea" (2026-12-09)
 
 **Problem:** The comment-reply page was only reachable from a top-bar icon and the stats page.

@@ -53,8 +53,19 @@ export default function TopPicks({
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const reduce = useReducedMotion();
-  const live = options.filter((o) => !posted.includes(o.n) && !removed.includes(o.n));
+  // Two lists from one file: posts from the 💡 button ("Viral ideas") and the generated ones ("Top 10").
+  const isIdea = (o: DraftOption) => o.raw.includes("_Source:_ viral idea button");
+  const open = options.filter((o) => !posted.includes(o.n) && !removed.includes(o.n));
+  const ideaCount = open.filter(isIdea).length;
+  const [list, setList] = useState<"top" | "ideas">(() =>
+    open.some((o) => o.n === pick && isIdea(o)) || (open.length && ideaCount === open.length) ? "ideas" : "top",
+  );
+  const live = open.filter((o) => isIdea(o) === (list === "ideas"));
   const shown = live.slice(0, limit);
+  // The list just emptied (its last post went out) while the other still has posts: switch to it.
+  useEffect(() => {
+    if (!live.length && open.length) setList((l) => (l === "top" ? "ideas" : "top"));
+  }, [live.length, open.length]);
   const bench = live.slice(limit);
   const [sel, setSel] = useState(() => Math.max(0, shown.findIndex((o) => o.n === pick)));
   const active = shown[Math.min(sel, shown.length - 1)];
@@ -215,7 +226,20 @@ export default function TopPicks({
   return (
     <section className="mb-8">
       <div className="mb-3 flex items-baseline justify-between gap-3">
-        <h2 className="text-lg font-semibold text-fg">Top {shown.length} to post</h2>
+        <select
+          aria-label="Which list"
+          value={list}
+          onChange={(e) => {
+            setList(e.target.value as "top" | "ideas");
+            setSel(0);
+          }}
+          className="cursor-pointer rounded-lg border border-border bg-surface px-2 py-1 text-lg font-semibold text-fg hover:border-accent focus:border-accent focus:outline-none"
+        >
+          <option value="top">Top {Math.min(limit, open.length - ideaCount)} to post</option>
+          <option value="ideas" disabled={!ideaCount}>
+            Top {Math.min(limit, ideaCount)} viral ideas
+          </option>
+        </select>
         <span className="font-mono text-xs text-muted">
           {posted.length} posted · {bench.length} on the bench · ↑↓ to browse, ⏎ to open
         </span>

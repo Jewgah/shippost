@@ -70,7 +70,7 @@ export default function IdeaButton() {
       const r = await fetch("/api/idea", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "add", idea: ideas[i] }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
-      setAdded((a) => ({ ...a, [i]: `Added as option ${j.option}` }));
+      setAdded((a) => ({ ...a, [i]: "Added to Viral ideas on the board" }));
       router.refresh();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
