@@ -942,7 +942,7 @@ function notifyOutcome(id) {
     : /^rolled back/.test(j.error ?? '') ? [`Did not go out: ${j.topic}`, `Deleted and back in the queue. ${first(j.error)}`]
     : [`Post failed: ${j.topic}`, first(j.error)];
   const url = `http://localhost:3030/draft/${j.draft}?option=${j.option}`;
-  spawnSync('terminal-notifier', ['-title', 'shippost', '-subtitle', subtitle, '-message', message, '-open', url, '-group', `shippost-${id}`], { stdio: 'ignore' });
+  spawnSync('terminal-notifier', ['-title', 'shippost', '-subtitle', subtitle, '-message', message, '-execute', `'${join(ROOT, 'app', 'scripts', 'open-dashboard.sh')}' '${url}'`, '-group', `shippost-${id}`], { stdio: 'ignore' });
 }
 
 await main();

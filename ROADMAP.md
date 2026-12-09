@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## fix(notify): clicking a shippost notification opens the dashboard again (2026-12-09)
+
+**Problem:** Clicking a shippost notification did nothing visible. The click opened http://localhost:3030, but the dev server started by the 9:00 job was no longer running by the time Jordan clicked it, and a plain `open` reused a Chrome window on another desktop.
+
+**Solution:** Notifications now use `-execute app/scripts/open-dashboard.sh <url>` instead of `-open <url>`. The script starts the dashboard if it is down, waits up to 60 s for it to answer, then opens the URL in a new Chrome window, which appears on the current desktop. Without Chrome it falls back to `open`.
+
+**Files changed:** app/scripts/open-dashboard.sh (new), app/scripts/post-next.mjs, app/scripts/linkedin-post.mjs, engine/generate.sh, app/.gitignore (new), roadmap.md
+
 ## feat(settings): a loader on open, routes warmed on dev boot, and a cleaner settings page (2026-12-07)
 
 **Problem:** Opening Settings showed nothing for seconds. Measured: the first visit after a dev-server start compiles the route (`Compiled /settings in 8.4s`), and while the Mac was overloaded (load average 98, other jobs running) even API calls took 10 to 20 s; with the machine calm they answer in under 0.3 s. The page itself stretched across the full width with small, loose sections.

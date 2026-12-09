@@ -101,7 +101,7 @@ const pendingItem = (items, id, n) => items.find((i) => i.draft === id && i.opti
 
 // A macOS notification; clicking it opens shippost on that post (terminal-notifier, Homebrew).
 function notify(subtitle, message, url) {
-  const r = spawnSync('terminal-notifier', ['-title', 'shippost', '-subtitle', subtitle, '-message', message, '-open', url, '-group', 'shippost-linkedin'], { stdio: 'ignore' });
+  const r = spawnSync('terminal-notifier', ['-title', 'shippost', '-subtitle', subtitle, '-message', message, '-execute', `'${join(APP, 'scripts', 'open-dashboard.sh')}' '${url}'`, '-group', 'shippost-linkedin'], { stdio: 'ignore' });
   if (r.status !== 0) log(`notification not shown (terminal-notifier: ${r.error?.message ?? r.status})`);
 }
 

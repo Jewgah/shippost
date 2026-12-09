@@ -45,7 +45,7 @@ notify() { # $1 = message, $2 = sound (macOS only)
     fi
     if [ -n "$tn" ]; then
       # terminal-notifier lets the notification's CLICK open the app.
-      "$tn" -title "shippost" -message "$1" -open "$url" ${2:+-sound "$2"} >/dev/null 2>&1
+      "$tn" -title "shippost" -message "$1" -execute "'$SELF_DIR/../app/scripts/open-dashboard.sh' '$url'" ${2:+-sound "$2"} >/dev/null 2>&1
     else
       # Fallback: a plain notification. NOTE: clicking an osascript notification
       # opens Script Editor (a macOS quirk — osascript "owns" the notification).
