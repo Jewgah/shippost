@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(board): two buttons instead of the list dropdown (2026-12-10)
+
+**Problem:** Switching between the generated posts and the viral ideas took a dropdown, one click more than needed and with the other list hidden.
+
+**Solution:** The board header shows two pill buttons side by side, "Top N to post" and "Top M viral ideas", in one group named "Which list". The open list is filled and carries `aria-pressed="true"`; a click switches the list and puts the selection back on the first post, as the dropdown did. With no viral idea the second button is disabled. Both fit on one line at 375 px; the "posted, on the bench" hint wraps under them. The smoke test's "Which list" check accepts the button group as well as the old dropdown.
+
+**Files changed:** `app/components/TopPicks.tsx`, `app/scripts/smoke.mjs`, `app/test/loopit-sp07-board-personal.test.ts`, `README.md`, `ROADMAP.md`
+
 ## feat(channels): Facebook, Instagram and Reddit tabs beside LinkedIn and X, with their own queue (2026-12-10)
 
 **Problem:** shippost only knew LinkedIn and X. The next posters (Facebook, Instagram, Reddit) had no channel, no folder, no drafts page and no queue to land in, and every non-LinkedIn channel of the main project was hard-wired to the `x/` folder.

@@ -288,21 +288,31 @@ export default function TopPicks({
 
   return (
     <section className="mb-8">
-      <div className="mb-3 flex items-baseline justify-between gap-3">
-        <select
-          aria-label="Which list"
-          value={list}
-          onChange={(e) => {
-            setList(e.target.value as "top" | "ideas");
-            setSel(0);
-          }}
-          className="cursor-pointer rounded-lg border border-border bg-surface px-2 py-1 text-lg font-semibold text-fg hover:border-accent focus:border-accent focus:outline-none"
-        >
-          <option value="top">Top {Math.min(limit, open.length - ideaCount)} to post</option>
-          <option value="ideas" disabled={!ideaCount}>
-            Top {Math.min(limit, ideaCount)} viral ideas
-          </option>
-        </select>
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-2">
+        <div role="group" aria-label="Which list" className="flex items-center gap-2">
+          {(
+            [
+              ["top", `Top ${Math.min(limit, open.length - ideaCount)} to post`, false],
+              ["ideas", `Top ${Math.min(limit, ideaCount)} viral ideas`, !ideaCount],
+            ] as const
+          ).map(([key, label, off]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={list === key}
+              disabled={off}
+              onClick={() => {
+                setList(key);
+                setSel(0);
+              }}
+              className={`cursor-pointer whitespace-nowrap rounded-full border px-3 py-1 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-40 ${
+                list === key ? "border-accent bg-accent text-bg" : "border-border bg-surface text-fg hover:border-accent"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <span className="font-mono text-xs text-muted">
           {posted.length} posted · {bench.length} on the bench · ↑↓ to browse, ⏎ to open
         </span>

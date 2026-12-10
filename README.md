@@ -142,7 +142,7 @@ cd app && npm run smoke        # SMOKE_BASE=http://localhost:3030 by default
 
 It opens a headless Chromium on /, /stats, /replies, /settings, /facebook, /instagram and /reddit
 and checks that each page
-answers 200 with no console or uncaught error, that the board has its list dropdown, that
+answers 200 with no console or uncaught error, that the board has its "Which list" switch (two buttons, or the old dropdown), that
 "Generate media" opens its 3 choices and the marketing-studio submenu lists every video type,
 that "Viral next post idea" opens, and that "Show answered" adds the answered cards right under
 its toggle. Add a screen or widget as one entry in the `PAGES` array of `app/scripts/smoke.mjs`.
@@ -152,7 +152,7 @@ session: it uses a fresh browser (never your LinkedIn profile), only opens menus
 a button that posts, renders or calls the AI), and aborts every request that is not GET or HEAD.
 Any such request the pages attempt is a failure; the replies page's own on-load read
 (`POST /api/replies` with `load`) is aborted too but only noted. An empty board ("Every pick is
-posted") has no list dropdown and no "Generate media" button, so it fails those two checks by
+posted") has no list switch and no "Generate media" button, so it fails those two checks by
 design: refill the board with /shippost first. The only skips are /replies with no answered
 comments (there is no toggle to test) and the three channel pages when the home page has no
 channel switch; a switch that lacks one of their tabs is a failure.

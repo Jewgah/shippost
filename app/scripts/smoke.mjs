@@ -42,9 +42,11 @@ const PAGES = [
     path: "/",
     widgets: [
       {
-        name: "board has the 'Which list' dropdown",
+        name: "board has the 'Which list' switch (two buttons or the old dropdown)",
         async run(page) {
-          if (!(await page.getByRole("combobox", { name: "Which list" }).first().isVisible())) throw new Error("no 'Which list' dropdown on the board" + (await EMPTY_HINT(page)));
+          const group = page.getByRole("group", { name: "Which list" }).first();
+          const dropdown = page.getByRole("combobox", { name: "Which list" }).first();
+          if (!((await group.isVisible()) || (await dropdown.isVisible()))) throw new Error("no 'Which list' switch on the board" + (await EMPTY_HINT(page)));
         },
       },
       {

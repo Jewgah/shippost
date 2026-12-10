@@ -166,7 +166,9 @@ describe("SP-07 board is personal-only", () => {
     expect(text).toMatch(/None: posted on its own/);
     expect(text, "no author card picker on a post with no first comment").toMatch(/your comment/i);
     expect(text, "a page card picker shows for a post with no first comment").not.toMatch(/page comment/i);
-    expect(html, "a card is pre-picked on a post with no first comment").not.toMatch(/aria-pressed="true"/);
+    // The list switch ("Which list") is itself aria-pressed; only card pickers matter here.
+    const cards = html.replace(/<div role="group" aria-label="Which list".*?<\/div>/s, "");
+    expect(cards, "a card is pre-picked on a post with no first comment").not.toMatch(/aria-pressed="true"/);
     expect(text, "repost wording still rendered for a post with no first comment").not.toMatch(/repost/i);
     expect(text, "company wording still rendered for a post with no first comment").not.toMatch(/company/i);
 
