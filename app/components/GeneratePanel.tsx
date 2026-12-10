@@ -5,7 +5,7 @@ import Link from "next/link";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import FolderPicker from "./FolderPicker";
 import IdeaButton from "./IdeaButton";
-import type { Channel } from "@/lib/channel";
+import { channelQuery, draftHref, type Channel } from "@/lib/channelMeta";
 
 type Phase = "idle" | "running" | "error";
 
@@ -23,7 +23,7 @@ const STEPS = [
 ];
 
 export default function GeneratePanel({ channel = "linkedin" }: { channel?: Channel }) {
-  const q = channel === "x" ? "?channel=x" : "";
+  const q = channelQuery(channel);
   const router = useRouter();
   const reduce = useReducedMotion();
   const [phase, setPhase] = useState<Phase>("idle");
@@ -51,7 +51,7 @@ export default function GeneratePanel({ channel = "linkedin" }: { channel?: Chan
     (lastResult: { ok?: boolean; date?: string; error?: string } | null) => {
       stopPoll();
       if (lastResult?.ok && lastResult.date) {
-        router.push(channel === "x" ? `/x/draft/${lastResult.date}` : `/draft/${lastResult.date}`);
+        router.push(draftHref(channel, lastResult.date));
         router.refresh();
       } else {
         setPhase("error");

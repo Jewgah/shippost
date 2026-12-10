@@ -2,18 +2,24 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { DraftOption } from "@/lib/draftParser";
-import { X_LIMIT, splitThread, xComposeUrl, xLength } from "@/lib/xText";
+import { splitThread, xComposeUrl } from "@/lib/xText";
+import { CHANNEL_LABEL, channelQuery, type Channel } from "@/lib/channelMeta";
+import { TEXT_RULES, hashtagCount, textLength } from "@/lib/channelRules";
 import { PillarTag, ScoreBadge, StarBadge } from "./badges";
 
-// One X option: the post, an optional numbered thread, the first-reply link, and the actions.
-// "Open in X" hands the post to X's own compose window (text only). "Add to queue" puts the option
-// in the X queue (top bar), which renders its 16:9 images and posts the whole chain through the X
-// API on a click there.
+// One option of a short-form channel: X, and Facebook, Instagram and Reddit (`channel`). The post,
+// on X an optional numbered thread, the first reply or comment, and the actions.
+// X: "Open in X" hands the post to X's own compose window (text only). "Add to queue" puts the
+// option in the X queue (top bar), which renders its 16:9 images and posts the whole chain through
+// the X API on a click there. The other channels add the post to their queue (/api/queue), where it
+// is approved and waits: nothing is posted on them yet. The counter follows lib/channelRules.ts.
 
-function PostBox({ label, text, openInX }: { label: string; text: string; openInX?: boolean }) {
+function PostBox({ label, text, openInX, channel }: { label: string; text: string; openInX?: boolean; channel: Channel }) {
   const [copied, setCopied] = useState(false);
-  const len = xLength(text);
-  const over = len > X_LIMIT;
+  const rule = TEXT_RULES[channel];
+  const len = textLength(channel, text);
+  const over = len > rule.maxLength;
+  const tags = rule.maxHashtags === null ? null : hashtagCount(text);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
@@ -30,10 +36,15 @@ function PostBox({ label, text, openInX }: { label: string; text: string; openIn
         <div className="flex items-center gap-2">
           <span
             className={`font-mono text-[11px] ${over ? "font-semibold text-red-400" : "text-muted"}`}
-            title="Counted the way X counts: a link is 23, an emoji is 2"
+            title={
+              channel === "x"
+                ? "Counted the way X counts: a link is 23, an emoji is 2"
+                : `${CHANNEL_LABEL[channel]}: ${rule.maxLength} characters${rule.assumed ? " (assumed: the platform's docs we could read print no limit)" : ""}`
+            }
             aria-live="polite"
           >
-            {len}/{X_LIMIT}
+            {len}/{rule.maxLength}
+            {tags !== null && <span className={tags > (rule.maxHashtags ?? 0) ? " font-semibold text-red-400" : ""}> · {tags}/{rule.maxHashtags} #</span>}
           </span>
           {openInX && (
             <a
@@ -63,10 +74,12 @@ export default function XOptionCard({
   option,
   date,
   initiallyRejected = false,
+  channel = "x",
 }: {
   option: DraftOption;
   date: string;
   initiallyRejected?: boolean;
+  channel?: Channel;
 }) {
   const router = useRouter();
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -81,7 +94,7 @@ export default function XOptionCard({
   const [editPrompt, setEditPrompt] = useState("");
   const [editRunning, setEditRunning] = useState(false);
 
-  const thread = splitThread(option.repostCaption);
+  const thread = channel === "x" ? splitThread(option.repostCaption) : [];
 
   const call = async (url: string, body: Record<string, unknown>) => {
     setBusy(true);
@@ -90,7 +103,7 @@ export default function XOptionCard({
       const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...body, channel: "x" }),
+        body: JSON.stringify({ ...body, channel }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) setErr(j.error || "That did not work, try again.");
@@ -115,9 +128,12 @@ export default function XOptionCard({
     if (j) setPosted(true);
   };
 
-  // The post, its thread and its link reply as written in the draft; the queue renders the images.
+  // The post, its thread and its link reply as written in the draft; the X queue renders the images.
   const addToQueue = async () => {
-    const j = await call("/api/x-queue", { date, option: option.n, text: option.companyPost, thread, reply: option.firstComment });
+    const j =
+      channel === "x"
+        ? await call("/api/x-queue", { date, option: option.n, text: option.companyPost, thread, reply: option.firstComment })
+        : await call("/api/queue", { date, option: option.n, text: option.companyPost });
     if (!j) return;
     setQueued(true);
     window.dispatchEvent(new Event("shippost:queue-changed"));
@@ -141,7 +157,7 @@ export default function XOptionCard({
     }
     pollRef.current = setInterval(async () => {
       try {
-        const s = await (await fetch("/api/generate?channel=x", { cache: "no-store" })).json();
+        const s = await (await fetch(`/api/generate${channelQuery(channel)}`, { cache: "no-store" })).json();
         if (s.running) return;
         if (pollRef.current) clearInterval(pollRef.current);
         setEditRunning(false);
@@ -150,7 +166,7 @@ export default function XOptionCard({
           setEditPrompt("");
           router.refresh();
         } else {
-          setErr(s.lastResult?.error || "Edit failed, check x/.run.log in your drafts folder");
+          setErr(s.lastResult?.error || `Edit failed, check ${channel}/.run.log in your drafts folder`);
         }
       } catch {
         /* transient: keep polling */
@@ -174,11 +190,11 @@ export default function XOptionCard({
       </header>
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
-        <PostBox label="Post" text={option.companyPost} openInX />
+        <PostBox label={channel === "reddit" && option.topic ? `Post: ${option.topic}` : "Post"} text={option.companyPost} openInX={channel === "x"} channel={channel} />
         {thread.map((t, i) => (
-          <PostBox key={i} label={`Thread ${i + 2}/`} text={t} />
+          <PostBox key={i} label={`Thread ${i + 2}/`} text={t} channel={channel} />
         ))}
-        {option.firstComment && <PostBox label="First reply (the link)" text={option.firstComment} />}
+        {option.firstComment && <PostBox label={channel === "x" ? "First reply (the link)" : "First comment (the link)"} text={option.firstComment} channel={channel} />}
         {option.why && <p className="text-xs text-muted">Why it works: {option.why}</p>}
       </div>
 

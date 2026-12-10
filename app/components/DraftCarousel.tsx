@@ -127,8 +127,8 @@ export default function DraftCarousel({
         >
           {options.map((o, i) => (
             <div key={o.n || i} className="h-[72vh] w-full max-w-[600px] shrink-0 snap-center">
-              {channel === "x" ? (
-                <XOptionCard option={o} date={date} initiallyRejected={rejectedOptions.includes(o.n)} />
+              {channel !== "linkedin" ? (
+                <XOptionCard option={o} date={date} channel={channel} initiallyRejected={rejectedOptions.includes(o.n)} />
               ) : (
               <OptionCard
                 option={o}

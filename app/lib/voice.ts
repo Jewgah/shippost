@@ -43,7 +43,8 @@ const MERGE_TOKEN_RE = /%[A-Z_]+%/;
  */
 export function looksLikePost(p: string, channel: Channel = "linkedin"): boolean {
   const t = p.trim();
-  return t.length >= (channel === "x" ? X_MIN_POST_CHARS : MIN_POST_CHARS) && !HTML_TAG_RE.test(t) && !MERGE_TOKEN_RE.test(t);
+  // The short-form floor for every channel but LinkedIn: an Instagram caption or a Facebook post is often short.
+  return t.length >= (channel === "linkedin" ? MIN_POST_CHARS : X_MIN_POST_CHARS) && !HTML_TAG_RE.test(t) && !MERGE_TOKEN_RE.test(t);
 }
 
 /** Append posts (dedup against what's already there, drop what fails looksLikePost), capped. Returns count added. */

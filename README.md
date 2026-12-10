@@ -140,7 +140,8 @@ With the app running (`npm run dev`), run this after a UI change and before a pu
 cd app && npm run smoke        # SMOKE_BASE=http://localhost:3030 by default
 ```
 
-It opens a headless Chromium on /, /stats, /replies and /settings and checks that each page
+It opens a headless Chromium on /, /stats, /replies, /settings, /facebook, /instagram and /reddit
+and checks that each page
 answers 200 with no console or uncaught error, that the board has its list dropdown, that
 "Generate media" opens its 3 choices and the marketing-studio submenu lists every video type,
 that "Viral next post idea" opens, and that "Show answered" adds the answered cards right under
@@ -152,8 +153,9 @@ a button that posts, renders or calls the AI), and aborts every request that is 
 Any such request the pages attempt is a failure; the replies page's own on-load read
 (`POST /api/replies` with `load`) is aborted too but only noted. An empty board ("Every pick is
 posted") has no list dropdown and no "Generate media" button, so it fails those two checks by
-design: refill the board with /shippost first. The only skip is /replies with no answered
-comments (there is no toggle to test).
+design: refill the board with /shippost first. The only skips are /replies with no answered
+comments (there is no toggle to test) and the three channel pages when the home page has no
+channel switch; a switch that lacks one of their tabs is a failure.
 
 Exit codes: `0` all checks passed ("smoke: N checks passed"), `1` at least one line starting with
 `FAIL` (the run keeps going and prints every failure), `2` the app is not running at that address
@@ -226,6 +228,28 @@ registry the app has one project, built from `config.json` `brand`, and works ex
 - Pick the project in the top bar (shown once there are two). Posting, rendering and stats for a project
   other than the main one arrive with its posters; scheduled runs stay on the main project. One
   generation runs at a time, whatever the project.
+
+## Facebook, Instagram and Reddit tabs
+
+The top bar has one tab per channel: LinkedIn, X, Facebook, Instagram and Reddit (a select on a phone).
+The three new tabs work like X: generate 5 drafts, edit them with AI, mark one posted or "Not for me",
+and add an option to that channel's own queue (`<draftsDir>/<channel>/.queue/`, or the project's
+`<draftsDir>/brands/<id>/<channel>/.queue/`). Nothing is posted on these three channels yet: queued
+posts are approved in the queue and wait there. Each tab says whether the selected project has a keys
+file for it (`~/.shippost/keys/<id>/<channel>.json`), with a link to Settings.
+
+Each channel's text rules live in one table, `app/lib/channelRules.ts`, with the source of every value.
+The queue refuses a post over the limit, and the generator is told the same rules:
+
+| Channel | Max length | Hashtags | Links | Media |
+|---|---|---|---|---|
+| Facebook | 63,206 (assumed: Meta's docs print no limit) | no limit | clickable, or its own field | optional |
+| Instagram | 2,200 | 30 at most | not clickable (assumed) | an image (JPEG, public URL) or a video (Reel, 3 s to 15 min) is required to approve |
+| Reddit | 40,000, title 300 (assumed: from Reddit's archived open-source code) | none | clickable | optional |
+
+An Instagram post with no image or video can be queued but not approved. Until in-app media arrives for
+Instagram, add a `_Video:_ /absolute/path/to/clip.mp4` line to the option in its draft file, then click
+Approve. The Reddit title is the option's topic for now.
 
 ## Publish ritual (~2 min)
 

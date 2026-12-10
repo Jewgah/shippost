@@ -103,6 +103,12 @@ const PAGES = [
     ],
   },
   { path: "/settings", widgets: [] },
+  // The channel tabs (app/lib/channelMeta.ts CHANNELS). `tab: true`: loaded when the home page's
+  // top bar has a Channel switch; a switch without the tab is a FAIL, no switch at all (an app
+  // older than the tabs) is a skip line.
+  { path: "/facebook", tab: true, widgets: [] },
+  { path: "/instagram", tab: true, widgets: [] },
+  { path: "/reddit", tab: true, widgets: [] },
 ];
 
 // POST /api/replies {action:"load"} is what the replies board fires by itself when no thread is stored.
@@ -145,7 +151,19 @@ async function main() {
     return route.abort();
   });
 
+  // The tabs of the home page's Channel switch, read on the first page: null when it has none.
+  let tabs = null;
   for (const pg of PAGES) {
+    if (pg.tab) {
+      if (tabs === null) {
+        skip(`${pg.path}: the home page has no Channel switch`);
+        continue;
+      }
+      if (!tabs.includes(pg.path)) {
+        fail(`${pg.path}: no tab for it in the top bar's Channel switch (tabs: ${tabs.join(", ") || "none"})`);
+        continue;
+      }
+    }
     const page = await context.newPage();
     page.setDefaultTimeout(STEP_MS);
     const problems = [];
@@ -160,6 +178,10 @@ async function main() {
       await page.waitForLoadState("networkidle", { timeout: STEP_MS }).catch(() => {});
     } catch (e) {
       problems.push(`${pg.path} did not load: ${e.message.split("\n")[0]}`);
+    }
+    if (pg.path === "/") {
+      const links = page.locator('nav[aria-label="Channel"] a');
+      if ((await links.count()) > 0) tabs = await links.evaluateAll((as) => as.map((a) => new URL(a.href).pathname));
     }
     for (const w of pg.widgets) {
       try {

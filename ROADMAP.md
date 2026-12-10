@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(channels): Facebook, Instagram and Reddit tabs beside LinkedIn and X, with their own queue (2026-12-10)
+
+**Problem:** shippost only knew LinkedIn and X. The next posters (Facebook, Instagram, Reddit) had no channel, no folder, no drafts page and no queue to land in, and every non-LinkedIn channel of the main project was hard-wired to the `x/` folder.
+
+**Solution:** `Channel` has five values, listed once in `app/lib/channelMeta.ts` (client-safe); the top bar's switch is built from that list (a select under the `sm` breakpoint, and the header wraps to two rows on a phone instead of running off the screen). The main project keeps each channel in `<draftsDir>/<channel>/`. `/facebook`, `/instagram` and `/reddit` follow `/x`: generate, cadence, drafts, a draft page. One generic route, `/api/queue`, serves the three new channels (the channel as `?channel=` or in the body): add from that channel's own draft, approve, remove; posting is refused with or without keys, and no process is started. Each channel's text rules sit in one table, `app/lib/channelRules.ts`, enforced by the queue and handed to the generator: Instagram refuses a post with no image or video at approval. `generate.sh` writes a new channel's drafts to its folder, never merges them into the LinkedIn board, and `harvest.sh` reads that channel's own recent drafts and rejects. The smoke test gains the three pages, checked when the home page shows the channel switch. CI installs Chromium before the tests (the smoke test's suite needs it; CI was red on every run since that suite landed).
+
+**Files changed:** `app/lib/{channelMeta,channelRules,channel,linkedinQueue,voice}.ts`, `app/app/api/queue/route.ts`, `app/app/api/{generate,edit}/route.ts`, `app/app/{facebook,instagram,reddit}/page.tsx`, `app/app/{facebook,instagram,reddit}/draft/[date]/page.tsx`, `app/components/{TopBar,ChannelHome,ChannelDraftPage,ChannelQueueBoard,XOptionCard,DraftCarousel,DraftList,GeneratePanel}.tsx`, `app/scripts/smoke.mjs`, `engine/{generate,harvest,edit}.sh`, `.github/workflows/ci.yml`, `README.md`, `app/test/{channelQueue,channelRules,smokeTabs,topBarTabs}.test.ts`
+
 ## feat(brands): projects, each with its own drafts and social accounts, picked in the top bar (2026-12-10)
 
 **Problem:** shippost drafted for one brand only (`config.brand`). Posting for a product, a portfolio and a personal account meant one install each, and nothing said which social accounts were set up.

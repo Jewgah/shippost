@@ -8,6 +8,8 @@ import { cleanField } from "@/lib/steering";
 import { isDraftId } from "@/lib/draftId";
 import { channelPaths, resolveChannel } from "@/lib/channel";
 import { brandArg } from "@/lib/brands";
+import { isQueueChannel } from "@/lib/channelMeta";
+import { rulesPrompt } from "@/lib/channelRules";
 import { appendVoiceEdit } from "@/scripts/voice-examples.mjs";
 import { parseDraft } from "@/lib/draftParser";
 import { acquireRunLock, releaseRunLock } from "@/lib/runLock";
@@ -73,6 +75,7 @@ export async function POST(req: Request) {
       SHIPPOST_EDIT_PROMPT: prompt,
       SHIPPOST_EDIT_MODE: company ? "company" : "",
       SHIPPOST_CHANNEL: channel,
+      ...(isQueueChannel(channel) ? { SHIPPOST_CHANNEL_RULES: rulesPrompt(channel) } : {}),
     },
     stdio: "ignore",
   });

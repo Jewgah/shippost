@@ -15,6 +15,10 @@ RECENT_POSTS="$BOOST_DIR/$CFG_RECENT_POSTS_FILE"
 # SHIPPOST_CHANNEL=x: X has its own drafts, rejects and voice corpus in the x/ subfolder.
 CHANNEL="${SHIPPOST_CHANNEL:-linkedin}"
 X_DIR="$BOOST_DIR/x"
+# The folder whose drafts and rejects this run reads instead of LinkedIn's: another project's
+# (SHIPPOST_BRAND_DIR, app/lib/brands.ts), or Facebook / Instagram / Reddit's own subfolder.
+OWN_DIR="${SHIPPOST_BRAND_DIR:-}"
+case "$CHANNEL" in facebook|instagram|reddit) [ -z "$OWN_DIR" ] && OWN_DIR="$BOOST_DIR/$CHANNEL" ;; esac
 VOICE_SAMPLE="$BOOST_DIR/$CFG_VOICE_SAMPLE_FILE"
 
 mkdir -p "$BOOST_DIR"
@@ -179,8 +183,8 @@ echo "### RECENT DRAFTS — option topics already offered (do NOT repeat these)"
 # LinkedIn ones, so X does not re-post the same week topic verbatim. (A function, not an inline
 # block in the process substitution: bash 3.2 on macOS mis-parses quotes inside <( ... ).)
 recent_draft_files() {
-  if [ -n "${SHIPPOST_BRAND_DIR:-}" ]; then
-    ls -1t "$SHIPPOST_BRAND_DIR"/*.md 2>/dev/null | head -"$CFG_RECENT_DRAFTS" # another project's own drafts
+  if [ -n "$OWN_DIR" ]; then
+    ls -1t "$OWN_DIR"/*.md 2>/dev/null | head -"$CFG_RECENT_DRAFTS" # another project's, or the channel's, own drafts
   elif [ "$CHANNEL" = "x" ]; then
     ls -1t "$X_DIR"/*.md 2>/dev/null | head -"$CFG_RECENT_DRAFTS"
     ls -1t "$BOOST_DIR"/*.md 2>/dev/null | head -3
@@ -202,7 +206,7 @@ done < <(recent_draft_files)
 # We surface the recent rejected topics so the model avoids them and close variants.
 REJECTS_LOG="$BOOST_DIR/.rejects.jsonl"
 [ "$CHANNEL" = "x" ] && REJECTS_LOG="$X_DIR/.rejects.jsonl"
-[ -n "${SHIPPOST_BRAND_DIR:-}" ] && REJECTS_LOG="$SHIPPOST_BRAND_DIR/.rejects.jsonl"
+[ -n "$OWN_DIR" ] && REJECTS_LOG="$OWN_DIR/.rejects.jsonl"
 if [ -f "$REJECTS_LOG" ]; then
   # length<=120 guards against a pathological topic bloating (or injecting structure into) the prompt
   rejected="$(tail -n 60 "$REJECTS_LOG" 2>/dev/null | jq -r '.topic // empty' 2>/dev/null | awk 'NF && length<=120' | sort -u)"

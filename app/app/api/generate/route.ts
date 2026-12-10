@@ -10,6 +10,8 @@ import { readSettings } from "@/lib/settings";
 import { channelPaths, resolveChannel, type Channel } from "@/lib/channel";
 import { acquireRunLock, releaseRunLock, STALE_MS } from "@/lib/runLock";
 import { brandArg, brandEnv, getBrand } from "@/lib/brands";
+import { isQueueChannel } from "@/lib/channelMeta";
+import { rulesPrompt } from "@/lib/channelRules";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,7 +22,7 @@ function paths(channel: Channel = "linkedin", brand?: string) {
   return {
     draftsDir: cp.dir,
     repoRoot: resolved.repoRoot,
-    // One lock for both channels (always in the root): a single headless run at a time.
+    // One lock for every channel (always in the root): a single headless run at a time.
     lock: path.join(resolved.draftsDir, ".generating"),
     result: cp.result,
   };
@@ -92,7 +94,9 @@ export async function POST(req: Request) {
     env: {
       ...process.env,
       SHIPPOST_STAMP: date,
-      ...(channel === "x" ? { SHIPPOST_CHANNEL: "x" } : {}),
+      ...(channel !== "linkedin" ? { SHIPPOST_CHANNEL: channel } : {}),
+      // Facebook, Instagram, Reddit: the text rules of lib/channelRules.ts, so the drafts are written to them.
+      ...(isQueueChannel(channel) ? { SHIPPOST_CHANNEL_RULES: rulesPrompt(channel) } : {}),
       SHIPPOST_COMPANY_MODE: readSettings().companyMode ? "1" : "0",
       ...(direction ? { SHIPPOST_FOCUS: direction } : {}),
       ...(project ? { SHIPPOST_PROJECT: project } : {}),

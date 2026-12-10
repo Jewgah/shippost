@@ -12,7 +12,9 @@ source "$SELF_DIR/lib/config.sh"
 set +e
 
 LOG="$CFG_OUTPUT_DIR/.run.log"
-[ "${SHIPPOST_CHANNEL:-linkedin}" = "x" ] && LOG="$CFG_OUTPUT_DIR/x/.run.log"
+case "${SHIPPOST_CHANNEL:-linkedin}" in
+  x|facebook|instagram|reddit) mkdir -p "$CFG_OUTPUT_DIR/$SHIPPOST_CHANNEL"; LOG="$CFG_OUTPUT_DIR/$SHIPPOST_CHANNEL/.run.log" ;;
+esac
 file="${SHIPPOST_EDIT_FILE:-}"
 opt="${SHIPPOST_EDIT_OPTION:-}"
 instr="${SHIPPOST_EDIT_PROMPT:-}"
@@ -60,6 +62,12 @@ Rules:
 - No em dashes, no arrows. Language: $CFG_LANGUAGE.
 - Scrub rules still apply: never name clients ($CFG_SCRUB_LIST), never the day job, no secrets/tokens/internal URLs.
 Save the file in place. Do not ask any questions."
+fi
+
+# Facebook, Instagram, Reddit: the app's text rules (app/lib/channelRules.ts) replace the LinkedIn limit above.
+if [ -n "${SHIPPOST_CHANNEL_RULES:-}" ]; then
+  PROMPT="$PROMPT
+This draft is for ${SHIPPOST_CHANNEL:-linkedin}, not LinkedIn: these rules replace the 3000-character one above: ${SHIPPOST_CHANNEL_RULES}"
 fi
 
 before="$(shasum "$file" | cut -d' ' -f1)"

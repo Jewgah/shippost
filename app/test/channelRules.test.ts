@@ -1,0 +1,68 @@
+import { describe, it, expect } from "vitest";
+import { CHANNELS, channelFromPath, channelHref, draftHref, isChannel } from "@/lib/channelMeta";
+import { TEXT_RULES, hashtagCount, mediaProblem, rulesPrompt, textLength, textProblem, titleProblem } from "@/lib/channelRules";
+import { X_LIMIT } from "@/lib/xText";
+
+describe("channel list", () => {
+  it("has the five channels, one tab each, with LinkedIn at the root", () => {
+    expect([...CHANNELS]).toEqual(["linkedin", "x", "facebook", "instagram", "reddit"]);
+    expect(CHANNELS.map(channelHref)).toEqual(["/", "/x", "/facebook", "/instagram", "/reddit"]);
+    expect(draftHref("reddit", "2026-12-10_120000")).toBe("/reddit/draft/2026-12-10_120000");
+    expect(draftHref("linkedin", "2026-12-10_120000")).toBe("/draft/2026-12-10_120000");
+    expect(isChannel("tiktok")).toBe(false);
+  });
+
+  it("reads the channel from a page path", () => {
+    expect(channelFromPath("/")).toBe("linkedin");
+    expect(channelFromPath("/draft/2026-12-10_120000")).toBe("linkedin");
+    expect(channelFromPath("/x/draft/1")).toBe("x");
+    expect(channelFromPath("/instagram")).toBe("instagram");
+    expect(channelFromPath("/settings")).toBe("linkedin");
+  });
+});
+
+describe("text rules table", () => {
+  it("has one row per channel; X follows xText", () => {
+    expect(Object.keys(TEXT_RULES).sort()).toEqual([...CHANNELS].sort());
+    expect(TEXT_RULES.x.maxLength).toBe(X_LIMIT);
+    expect(TEXT_RULES.instagram).toMatchObject({ maxLength: 2200, maxHashtags: 30, mediaRequired: true });
+    expect(TEXT_RULES.facebook.mediaRequired).toBe(false);
+  });
+
+  it("counts code points (an emoji is one), X weighted", () => {
+    expect(textLength("facebook", "a😀")).toBe(2);
+    expect(textLength("x", "a😀")).toBe(3);
+  });
+
+  it("refuses a text over the max and too many hashtags, at the edge exactly", () => {
+    expect(textProblem("instagram", "a".repeat(2200))).toBeNull();
+    expect(textProblem("instagram", "a".repeat(2201))).toMatch(/2201 characters, over Instagram's 2200/);
+    const tags = (n: number) => Array.from({ length: n }, (_, i) => `#tag${i}`).join(" ");
+    expect(textProblem("instagram", tags(30))).toBeNull();
+    expect(textProblem("instagram", tags(31))).toMatch(/31 hashtags/);
+    expect(textProblem("facebook", tags(40))).toBeNull(); // no hashtag limit there
+  });
+
+  it("does not count a URL fragment or an HTML entity as a hashtag", () => {
+    expect(hashtagCount("see https://acme.example/page#top and &#39; then #real")).toBe(1);
+    expect(hashtagCount("#one,#two")).toBe(2);
+  });
+
+  it("needs a Reddit title of at most 300, and no title elsewhere", () => {
+    expect(titleProblem("reddit", "")).toMatch(/needs a title/);
+    expect(titleProblem("reddit", "t".repeat(300))).toBeNull();
+    expect(titleProblem("reddit", "t".repeat(301))).toMatch(/301/);
+    expect(titleProblem("facebook", "")).toBeNull();
+  });
+
+  it("asks for media on Instagram only", () => {
+    expect(mediaProblem("instagram", false)).toMatch(/image or a video/);
+    expect(mediaProblem("instagram", true)).toBeNull();
+    expect(mediaProblem("facebook", false)).toBeNull();
+  });
+
+  it("gives the engine the same numbers", () => {
+    expect(rulesPrompt("instagram")).toMatch(/2200 characters.*30 hashtags/);
+    expect(rulesPrompt("reddit")).toMatch(/300 characters/);
+  });
+});

@@ -7,6 +7,8 @@ import { motion, useReducedMotion } from "framer-motion";
 import ThemeSwitcher from "./ThemeSwitcher";
 import QueueBoard from "./QueueBoard";
 import XQueueBoard from "./XQueueBoard";
+import ChannelQueueBoard from "./ChannelQueueBoard";
+import { CHANNELS, CHANNEL_LABEL, channelFromPath, channelHref, isQueueChannel } from "@/lib/channelMeta";
 
 const QUEUE_OPEN_KEY = "shippost-queue-open";
 
@@ -30,15 +32,18 @@ export default function TopBar({
   const router = useRouter();
   const reduce = useReducedMotion();
   const path = usePathname() ?? "";
-  const onX = path === "/x" || path.startsWith("/x/");
+  // The channel of the page: one tab per entry of CHANNELS (lib/channelMeta.ts).
+  const cur = channelFromPath(path);
+  const onX = cur === "x";
   const [quitting, setQuitting] = useState(false);
   // The LinkedIn queue lives in this dropdown, on every page. It stays open across pages and
   // reloads (remembered per browser) until closed with the icon or Esc.
   const [queueOpen, setQueueOpen] = useState(false);
   const [queued, setQueued] = useState(0);
   const [queuedX, setQueuedX] = useState(0);
-  const waiting = onX ? queuedX : queued;
-  const queueName = onX ? "X post queue" : "LinkedIn post queue";
+  const [queuedOther, setQueuedOther] = useState(0);
+  const waiting = onX ? queuedX : isQueueChannel(cur) ? queuedOther : queued;
+  const queueName = `${CHANNEL_LABEL[cur]} post queue`;
   // The panel is portalled to <body>: the header's backdrop-blur would otherwise become the
   // containing block of a `fixed` child and squash the panel into the header's 56px.
   const [mounted, setMounted] = useState(false);
@@ -112,7 +117,8 @@ export default function TopBar({
 
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-bg/80 backdrop-blur">
-      <div className="relative flex w-full items-center justify-between px-6 py-3 lg:px-10">
+      {/* Phones: the icons wrap to a second row instead of running off the screen. */}
+      <div className="relative flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 sm:flex-nowrap sm:px-6 lg:px-10">
         <Link href="/" className="flex items-baseline gap-2">
           <motion.span
             whileHover={reduce ? undefined : { scale: 1.04 }}
@@ -150,23 +156,33 @@ export default function TopBar({
             </select>
           </label>
         )}
-        <nav aria-label="Channel" className="flex items-center rounded-full border border-border p-0.5 text-xs">
-          {[
-            { href: "/", label: "LinkedIn", active: !onX },
-            { href: "/x", label: "X", active: onX },
-          ].map((t) => (
+        <nav aria-label="Channel" className="hidden items-center rounded-full border border-border p-0.5 text-xs sm:flex">
+          {CHANNELS.map((c) => (
             <Link
-              key={t.href}
-              href={t.href}
-              aria-current={t.active ? "page" : undefined}
+              key={c}
+              href={channelHref(c)}
+              aria-current={c === cur ? "page" : undefined}
               className={`rounded-full px-3 py-1 font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                t.active ? "bg-accent text-bg" : "text-muted hover:text-fg"
+                c === cur ? "bg-accent text-bg" : "text-muted hover:text-fg"
               }`}
             >
-              {t.label}
+              {CHANNEL_LABEL[c]}
             </Link>
           ))}
         </nav>
+        {/* Phones: five tabs do not fit beside the icons, so the same list is a select. */}
+        <select
+          value={cur}
+          onChange={(e) => router.push(channelHref(e.target.value as (typeof CHANNELS)[number]))}
+          aria-label="Channel"
+          className="min-h-[36px] max-w-[7.5rem] cursor-pointer rounded-full border border-border bg-bg px-2 py-1 text-xs font-medium text-fg transition hover:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:hidden"
+        >
+          {CHANNELS.map((c) => (
+            <option key={c} value={c}>
+              {CHANNEL_LABEL[c]}
+            </option>
+          ))}
+        </select>
         </div>
         <div className="flex items-center gap-3">
           <button
@@ -234,10 +250,10 @@ export default function TopBar({
             ref={queueRef}
             id="queue-dropdown"
             hidden={!queueOpen}
-            className="fixed bottom-4 right-4 top-16 z-30 w-[min(var(--queue-w),calc(100vw-32px))] overflow-y-auto rounded-2xl border border-border bg-bg p-4 shadow-2xl"
+            className="fixed bottom-4 right-4 top-28 z-30 sm:top-16 w-[min(var(--queue-w),calc(100vw-32px))] overflow-y-auto rounded-2xl border border-border bg-bg p-4 shadow-2xl"
           >
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-fg">{onX ? "X queue" : "LinkedIn queue"}</h2>
+              <h2 className="text-sm font-semibold text-fg">{CHANNEL_LABEL[cur]} queue</h2>
               <button
                 type="button"
                 onClick={() => toggleQueue(false)}
@@ -247,8 +263,8 @@ export default function TopBar({
                 ✕
               </button>
             </div>
-            {/* Both stay mounted so each badge count stays current; the other channel's board is hidden. */}
-            <div hidden={onX}>
+            {/* LinkedIn and X stay mounted so each badge count stays current; the other channel's board is hidden. */}
+            <div hidden={cur !== "linkedin"}>
               {/* Keyed by project: a switch remounts the boards, so they load that project's queue at once. */}
               <QueueBoard
                 key={`li-${brand}`}
@@ -256,13 +272,17 @@ export default function TopBar({
                 hasLogo={hasLogo}
                 authorName={authorName}
                 hasAvatar={hasAvatar}
-                pollMs={queueOpen && !onX ? 3_000 : 15_000}
+                pollMs={queueOpen && cur === "linkedin" ? 3_000 : 15_000}
                 onCount={setQueued}
               />
             </div>
             <div hidden={!onX}>
               <XQueueBoard key={`x-${brand}`} pollMs={queueOpen && onX ? 3_000 : 15_000} onCount={setQueuedX} />
             </div>
+            {/* Facebook, Instagram, Reddit: only the current channel's board is mounted (keyed, so a switch reloads it). */}
+            {isQueueChannel(cur) && (
+              <ChannelQueueBoard key={`${cur}-${brand}`} channel={cur} pollMs={queueOpen ? 3_000 : 15_000} onCount={setQueuedOther} />
+            )}
           </div>,
           document.body
         )}

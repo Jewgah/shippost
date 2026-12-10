@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import type { DraftSummary } from "@/lib/drafts";
 import { formatDraftId } from "@/lib/draftId";
-import type { Channel } from "@/lib/channel";
+import { channelQuery, draftHref, type Channel } from "@/lib/channelMeta";
 
 // Show the search box once the archive is big enough that scanning gets tedious.
 const SEARCH_THRESHOLD = 4;
@@ -120,7 +120,7 @@ export default function DraftList({ drafts, channel = "linkedin" }: { drafts: Dr
                   className="group relative"
                 >
                   <Link
-                    href={channel === "x" ? `/x/draft/${d.date}` : `/draft/${d.date}`}
+                    href={draftHref(channel, d.date)}
                     className={`group/card flex items-center justify-between gap-4 rounded-2xl border border-border bg-surface px-5 py-4 transition duration-200 hover:border-accent hover:shadow-glow ${
                       posted ? "opacity-65 hover:opacity-100" : ""
                     }`}
@@ -179,7 +179,7 @@ function DeleteDraftButton({ date, channel, onDeleted }: { date: string; channel
     setBusy(true);
     setErr(null);
     try {
-      const res = await fetch(`/api/drafts/${date}${channel === "x" ? "?channel=x" : ""}`, { method: "DELETE" });
+      const res = await fetch(`/api/drafts/${date}${channelQuery(channel)}`, { method: "DELETE" });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
         setBusy(false);

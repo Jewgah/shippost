@@ -2,14 +2,10 @@ import path from "node:path";
 import { loadConfig } from "./config";
 import { isBrandId, isDefaultBrand } from "./brands";
 
-/** A posting channel. LinkedIn is the original, flat layout; X lives in an `x/` subfolder. */
-export type Channel = "linkedin" | "x";
+import { isChannel, type Channel } from "./channelMeta";
 
-export const CHANNELS: readonly Channel[] = ["linkedin", "x"];
-
-export function isChannel(v: unknown): v is Channel {
-  return v === "linkedin" || v === "x";
-}
+/** A posting channel (lib/channelMeta.ts). LinkedIn is the original, flat layout; every other channel lives in its own `<channel>/` subfolder. */
+export { CHANNELS, isChannel, type Channel } from "./channelMeta";
 
 /**
  * Resolve a request's channel value: absent (undefined, null or "") means LinkedIn, a known value
@@ -29,8 +25,9 @@ export interface ChannelPaths {
 }
 
 /**
- * Every file a channel owns, for one brand (lib/brands.ts). No brand, or the default brand: today's
- * layout (LinkedIn in the drafts root, X in `x/`). Any other brand: `<draftsDir>/brands/<id>/<channel>/`,
+ * Every file a channel owns, for one brand (lib/brands.ts). No brand, or the default brand: LinkedIn
+ * in the drafts root, every other channel in `<draftsDir>/<channel>/` (X in `x/`, Facebook in
+ * `facebook/`, ...). Any other brand: `<draftsDir>/brands/<id>/<channel>/`,
  * picks, rejects, corpus and result inside it. An id that is not `[a-z0-9-]{1,40}` throws: it is never
  * a folder name. The generation lock `.generating` stays in the root, shared.
  */
@@ -46,7 +43,8 @@ export function channelPaths(channel: Channel = "linkedin", brandId?: string): C
       result: path.join(resolved.draftsDir, ".last_generate.json"),
     };
   }
-  const dir = isDefaultBrand(brandId) ? path.join(resolved.draftsDir, "x") : path.join(resolved.draftsDir, "brands", brandId as string, channel);
+  if (!isChannel(channel)) throw new Error("invalid channel"); // a folder name: only the five known ones
+  const dir = isDefaultBrand(brandId) ? path.join(resolved.draftsDir, channel) : path.join(resolved.draftsDir, "brands", brandId as string, channel);
   return {
     dir,
     picks: path.join(dir, path.basename(resolved.picksLogPath)),

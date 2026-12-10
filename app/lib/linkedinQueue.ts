@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { loadConfig } from "./config";
-import { channelDir } from "./channel";
+import { channelDir, isChannel, type Channel } from "./channel";
 import { ACCOUNT_CHANNELS, isBrandId, isDefaultBrand } from "./brands";
 
 /**
@@ -23,13 +23,14 @@ import { ACCOUNT_CHANNELS, isBrandId, isDefaultBrand } from "./brands";
  *    author's own video to `<id>-v5.mp4`, and the item records the source path as `attachVideo`.
  *
  * The X queue (POST /api/x-queue, app/scripts/x-post.mjs) is the same shape under the `x/` folder:
- * items in `<draftsDir>/x/.queue/`, candidates in `<draftsDir>/x/.visuals/`. Every path helper
- * below takes an optional `channel`, "linkedin" by default, so a LinkedIn caller never changes.
+ * items in `<draftsDir>/x/.queue/`, candidates in `<draftsDir>/x/.visuals/`. Facebook, Instagram
+ * and Reddit (POST /api/queue) follow X's layout in their own folders. Every path helper below
+ * takes an optional `channel`, "linkedin" by default, so a LinkedIn caller never changes.
  */
 
 export type QueueMode = "personal" | "company";
 export type QueueStatus = "queued" | "posting" | "posted" | "failed";
-export type QueueChannel = "linkedin" | "x";
+export type QueueChannel = Channel;
 
 export interface QueueItem {
   id: string;
@@ -66,8 +67,10 @@ export interface QueueItem {
   reposted?: boolean;
   /** The author's own video the option declared (`_Video:_`), copied to candidate 5. Provenance only: posting reads the copy. */
   attachVideo?: string;
-  /** Set on X items only. LinkedIn items have no `channel` field (they predate it). */
-  channel?: "x";
+  /** Set on every channel but LinkedIn (LinkedIn items have no `channel` field: they predate it). */
+  channel?: Exclude<Channel, "linkedin">;
+  /** Reddit: the post's title (the option's topic). */
+  title?: string;
   /** X: the replies after the post, in order. `text` is the post, `comment` the link reply. */
   thread?: string[];
   /** X: the ids posted so far, in chain order, so a retry continues the chain and never re-posts. */
@@ -98,22 +101,22 @@ export const isQueueId = (id: unknown): id is string => typeof id === "string" &
 export function queueDir(channel: QueueChannel = "linkedin", brandId?: string): string {
   if (!isDefaultBrand(brandId)) return path.join(channelDir(channel, brandId), ".queue");
   const { draftsDir } = loadConfig().resolved;
-  return channel === "x" ? path.join(draftsDir, "x", ".queue") : path.join(draftsDir, ".linkedin");
+  return channel === "linkedin" ? path.join(draftsDir, ".linkedin") : path.join(channelDir(channel), ".queue");
 }
 
 export function visualsDir(channel: QueueChannel = "linkedin", brandId?: string): string {
   if (!isDefaultBrand(brandId)) return path.join(channelDir(channel, brandId), ".visuals");
   const { draftsDir } = loadConfig().resolved;
-  return channel === "x" ? path.join(draftsDir, "x", ".visuals") : path.join(draftsDir, ".visuals");
+  return channel === "linkedin" ? path.join(draftsDir, ".visuals") : path.join(channelDir(channel), ".visuals");
 }
 
-const channelOf = (item: QueueItem): QueueChannel => (item.channel === "x" ? "x" : "linkedin");
+const channelOf = (item: QueueItem): QueueChannel => (isChannel(item.channel) ? item.channel : "linkedin");
 
 export const itemPath = (id: string, channel: QueueChannel = "linkedin", brandId?: string) => path.join(queueDir(channel, brandId), `${id}.json`);
 export const renderStatePath = (id: string, channel: QueueChannel = "linkedin") => path.join(queueDir(channel), `${id}.render.json`);
 /** The candidate `v` of an item: images 1-3, the clip 4, the author's video 5. Built from a validated id and an integer only. */
-export const variantImagePath = (id: string, v: number, channel: QueueChannel = "linkedin") =>
-  path.join(visualsDir(channel), `${id}-v${v}.${isVideoCandidate(v) ? "mp4" : "png"}`);
+export const variantImagePath = (id: string, v: number, channel: QueueChannel = "linkedin", brandId?: string) =>
+  path.join(visualsDir(channel, brandId), `${id}-v${v}.${isVideoCandidate(v) ? "mp4" : "png"}`);
 
 /**
  * The size cap on an attached video. /api/asset reads a candidate whole into memory on every
@@ -170,11 +173,11 @@ export function readItem(id: string, channel: QueueChannel = "linkedin", brandId
   }
 }
 
-/** tmp-then-rename, so a reader (the poller, the runner) never sees half a JSON file. */
-export function writeItem(item: QueueItem): void {
+/** tmp-then-rename, so a reader (the poller, the runner) never sees half a JSON file. `brandId`: another project's queue (lib/brands.ts). */
+export function writeItem(item: QueueItem, brandId?: string): void {
   const channel = channelOf(item);
-  fs.mkdirSync(queueDir(channel), { recursive: true });
-  const file = itemPath(item.id, channel);
+  fs.mkdirSync(queueDir(channel, brandId), { recursive: true });
+  const file = itemPath(item.id, channel, brandId);
   // Its own tmp name: the route and a poster script can write the same item at once.
   const tmp = `${file}.${process.pid}.${crypto.randomBytes(3).toString("hex")}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(item, null, 2));
@@ -183,8 +186,8 @@ export function writeItem(item: QueueItem): void {
 
 /**
  * Every item of one channel, oldest first. `<id>.render.json` and other side files never match the
- * name test. The folder decides the channel; LinkedIn also skips an item marked `channel: "x"`,
- * so an X item that landed in `.linkedin/` is never listed, and so never posted, there.
+ * name test. The folder decides the channel; LinkedIn also skips an item marked with another channel
+ * (`channel: "x"`, ...), so such an item that landed in `.linkedin/` is never listed, and so never posted, there.
  */
 export function listQueue(channel: QueueChannel = "linkedin", brandId?: string): QueueItem[] {
   let files: string[] = [];
@@ -196,16 +199,15 @@ export function listQueue(channel: QueueChannel = "linkedin", brandId?: string):
   const items: QueueItem[] = [];
   for (const f of files) {
     const item = readItem(f.slice(0, -".json".length), channel, brandId);
-    if (item && typeof item.id === "string" && typeof item.status === "string" && (channel === "x" || channelOf(item) === "linkedin"))
-      items.push(channel === "x" ? { ...item, channel: "x" } : item);
+    if (item && typeof item.id === "string" && typeof item.status === "string" && (channel !== "linkedin" || channelOf(item) === "linkedin"))
+      items.push(channel !== "linkedin" ? { ...item, channel } : item);
   }
   return items.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || a.id.localeCompare(b.id));
 }
 
 /**
  * True when any of a non-default brand's queues (all five socials, lib/brands.ts) holds an item
- * still waiting (queued) or going out (posting). Channels past linkedin/x are folder names only
- * until they become a `Channel`.
+ * still waiting (queued) or going out (posting).
  */
 export function brandHasQueued(brandId: string): boolean {
   if (!isBrandId(brandId) || isDefaultBrand(brandId)) return false;
@@ -246,9 +248,9 @@ export function cardsFor(id: string): Record<CardKind, boolean> {
 }
 
 /** Which candidates (images 1-3, clip 4, the author's video 5) exist on disk right now. */
-export function imagesFor(id: string, channel: QueueChannel = "linkedin"): number[] {
+export function imagesFor(id: string, channel: QueueChannel = "linkedin", brandId?: string): number[] {
   if (!isQueueId(id)) return [];
-  return CANDIDATES.filter((v) => fs.existsSync(variantImagePath(id, v, channel)));
+  return CANDIDATES.filter((v) => fs.existsSync(variantImagePath(id, v, channel, brandId)));
 }
 
 export function readRenderState(id: string, channel: QueueChannel = "linkedin"): RenderState | null {

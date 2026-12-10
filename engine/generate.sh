@@ -19,11 +19,15 @@ FORCE=0
 case "${1:-}" in --force|-f) FORCE=1 ;; esac
 [ "${SHIPPOST_FORCE:-0}" = "1" ] && FORCE=1
 
-# SHIPPOST_CHANNEL=x: everything this run owns (drafts, picks, run log, result) lives in the
-# x/ subfolder of the drafts dir, so the LinkedIn side never sees it. Unset = LinkedIn, as ever.
+# SHIPPOST_CHANNEL=x (or facebook, instagram, reddit): everything this run owns (drafts, picks, run
+# log, result) lives in that channel's subfolder of the drafts dir, so the LinkedIn side never sees
+# it. Unset = LinkedIn, as ever. Any other value is LinkedIn, as before.
 CHANNEL="${SHIPPOST_CHANNEL:-linkedin}"
 BOOST_DIR="$CFG_OUTPUT_DIR"
-[ "$CHANNEL" = "x" ] && BOOST_DIR="$CFG_OUTPUT_DIR/x"
+case "$CHANNEL" in
+  x|facebook|instagram|reddit) BOOST_DIR="$CFG_OUTPUT_DIR/$CHANNEL" ;;
+  *) CHANNEL=linkedin ;;
+esac
 # SHIPPOST_BRAND_DIR: a project other than the main one (app/lib/brands.ts) owns this run's folder,
 # <draftsDir>/brands/<id>/<channel>/. Unset = the main project, as ever.
 [ -n "${SHIPPOST_BRAND_DIR:-}" ] && BOOST_DIR="$SHIPPOST_BRAND_DIR"
@@ -108,6 +112,10 @@ fi
 # Posting mode (personal-only is the default; company mode is opt-in in Settings).
 if [ "$CHANNEL" = "x" ]; then
   : # X has no company/personal split: SKILL-x.md fully specifies the format
+elif [ "$CHANNEL" = "facebook" ] || [ "$CHANNEL" = "instagram" ] || [ "$CHANNEL" = "reddit" ]; then
+  # The LinkedIn pipeline's format, one post per option, written to the channel's own rules
+  # (SHIPPOST_CHANNEL_RULES: the app's text-rules table, app/lib/channelRules.ts).
+  PROMPT="$PROMPT  Channel: $CHANNEL, NOT LinkedIn. Write each option as ONE post for $CHANNEL, in that platform's native style. Put that single post under '**A. Company post**' and OMIT section B entirely. Everything else (header, '**C. First comment**' when the option has a link, _Why it works:_, _Suggested visuals:_) stays as specified. Rules: ${SHIPPOST_CHANNEL_RULES:-keep it short}"
 elif [ "${SHIPPOST_COMPANY_MODE:-0}" = "1" ]; then
   PROMPT="$PROMPT  Mode: COMPANY — each option keeps a company-page post (section A) AND a short first-person repost caption (section B), exactly as the SKILL specifies."
 else
@@ -157,6 +165,7 @@ count_waiting() {
 success_message() {
   local msg="5 drafts ready, open the shippost app and pick one"
   [ "$CHANNEL" = "x" ] && msg="5 X drafts ready, open the shippost app and pick one"
+  case "$CHANNEL" in facebook|instagram|reddit) msg="5 $CHANNEL drafts ready, open the shippost app and pick one" ;; esac
   [ -f "$PICKS" ] || { printf '%s' "$msg"; return; }
   local newest last_epoch last_date days waiting
   newest="$(jq -R 'fromjson? | select(type == "object" and (.ts | type) == "string" and (.date | type) == "string")
@@ -190,7 +199,7 @@ success_message() {
 # (~80 s warm) happens behind that. It takes the SAME `.rendering` lock the app's /api/render
 # route uses, so a scheduled render and a button click can never load the model twice at once.
 render_star_visual() {
-  [ "$CHANNEL" = "x" ] && return 0 # no image render for X
+  [ "$CHANNEL" != "linkedin" ] && return 0 # LinkedIn only: X and the newer channels have no star render
   [ -f "$CFG_ENGINE_DIR/render-visual.mjs" ] || return 0
 
   # Resolve node under a minimal launchd/cron PATH, exactly as notify() resolves
@@ -271,7 +280,7 @@ render_star_visual() {
 # by score, each option under a number it keeps for life. Rules in app/scripts/board.mjs. A failed
 # merge only means the batch shows under "recent runs" instead: it never fails the run.
 merge_into_board() {
-  [ "$CHANNEL" = "x" ] && return 0 # the X channel has no board
+  [ "$CHANNEL" != "linkedin" ] && return 0 # the board is LinkedIn's: no other channel merges into it
   local node_bin
   node_bin="$(command -v node 2>/dev/null)"
   if [ -z "$node_bin" ]; then
