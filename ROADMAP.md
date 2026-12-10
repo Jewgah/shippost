@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(projects): a Projects dashboard, one card per project with what is plugged and what is running (2026-12-11)
+
+**Problem:** Following which socials of which project were plugged, and which ad campaign was running, meant opening Settings project by project; campaigns were written down nowhere.
+
+**Solution:** A new **Projects** page (`/projects`, first link in the top bar) renders one card per project on the server, straight from the registry: the main project first, projects run by someone else last, marked "run by <who>" with no form or button. Each social is a line of three read-only checks computed from `accountsView` (never from a hand-typed flag): account created (any status but missing), keys connected (status connected, or keys present on a social with no Check, such as the main project's LinkedIn session; X needs its Check), post sent (unchecked, "no post yet", until SP-LEDGER exists: the page will pass its counts to `cardOf`). A borrowed account (`sharedFrom`) reads the owning project's status. A line with no account links to `/settings#acc-<project>-<social>`, which now opens that account form. Each card shows "n of m plugged" (keys connected, over the five socials), the Ads line (no ad account, or `ads.ceiling`), the campaigns and one next step (create, connect, post, start the paused campaign, in that order; a managed card says it as "Next, for <who>:"); the page header totals every card, managed ones included. The form's campaign picker fills it with a stored campaign; a hand-edited campaign keeps its valid fields through the next write. The top bar's LinkedIn tab no longer reads as current on /projects. Campaigns are stored under the project in `brands.json` through `PATCH /api/brands {id, campaign}` or the card's form: a status outside draft/paused/running/ended, a budget that is not a positive number, an empty name, a field named like a secret, a non-http(s) url or a date that is not a real day are refused with nothing written; the same name updates in place; they survive every other registry write. One card per row on a phone, a three-column grid on a wide screen.
+
+**Files changed:** `app/lib/{brands,dashboard}.ts`, `app/app/api/brands/route.ts`, `app/app/projects/page.tsx`, `app/components/{ProjectsDashboard,CampaignForm,TopBar,BrandsPanel}.tsx`, `app/test/dashboard.test.ts`, `README.md`, `ROADMAP.md`
+
 ## feat(accounts): every social account of every project in one table, editable in Settings (2026-12-11)
 
 **Problem:** The accounts of each project were kept by hand in `brands.json`: the registry dropped anything but five fields on the next write, no screen could set them, an account that existed without keys read "missing", and nothing stopped a post being queued for a project whose socials someone else runs.

@@ -46,4 +46,14 @@ describe("TopBar channel switch", () => {
       expect([...nav.matchAll(/<a[^>]*aria-current="page"[^>]*>([^<]+)</g)].map((m) => m[1]), p).toEqual(["LinkedIn"]);
     }
   });
+
+  it("links Projects before the channel tabs, and on /projects marks it instead of a channel", async () => {
+    const html = await render("/projects");
+    const at = html.indexOf('href="/projects"');
+    expect(at).toBeGreaterThan(-1);
+    expect(at).toBeLessThan(html.indexOf('<nav aria-label="Channel"'));
+    expect(/<a[^>]*href="\/projects"[^>]*>/.exec(html)?.[0]).toContain('aria-current="page"');
+    expect(navOf(html)).not.toContain("aria-current");
+    expect(/<a[^>]*href="\/projects"[^>]*>/.exec(await render("/x"))?.[0]).not.toContain("aria-current");
+  });
 });

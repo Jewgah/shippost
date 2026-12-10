@@ -67,6 +67,23 @@ export function httpUrl(v: string): string | null {
 }
 export const isLoginEmail = (v: string): boolean => /^[^\s@]+@[^\s@]+$/.test(v);
 
+/** An ad campaign as the author typed it (SP-ADS will read them from Meta). Never a secret: no password, no token. */
+export const CAMPAIGN_STATUSES = ["draft", "paused", "running", "ended"] as const;
+export type CampaignStatus = (typeof CAMPAIGN_STATUSES)[number];
+export const isCampaignStatus = (v: unknown): v is CampaignStatus => typeof v === "string" && (CAMPAIGN_STATUSES as readonly string[]).includes(v);
+export interface Campaign {
+  name: string;
+  status: CampaignStatus;
+  /** Positive, in `currency`. */
+  budget: number;
+  currency: string;
+  /** YYYY-MM-DD, or absent for no end date. */
+  endsOn?: string;
+  /** The campaign in the ad platform, http(s) only. */
+  url?: string;
+}
+const CAMPAIGN_FIELDS = ["name", "status", "budget", "currency", "endsOn", "url"] as const;
+
 export interface Brand {
   id: string;
   name: string;
@@ -78,6 +95,7 @@ export interface Brand {
   /** Who runs this project's socials when it is not the author (e.g. "a partner"): tracked here, never posted from here. */
   managedBy?: string;
   ads?: { metaAdAccountId: string; ceiling: { amount: number; currency: string } };
+  campaigns?: Campaign[];
 }
 
 export const BRAND_COOKIE = "shippost-brand";
@@ -126,6 +144,53 @@ function parseAds(raw: unknown): Brand["ads"] | undefined {
   return { metaAdAccountId, ceiling: { amount: c.amount, currency: c.currency } };
 }
 
+/** PURE. A real calendar day written YYYY-MM-DD. */
+export function isDay(v: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
+
+/**
+ * PURE. One campaign, cleaned, or an error. Every field is checked by name first: a field named
+ * like a secret is refused and its value never read. Shared by the PATCH (strict: any other field
+ * is refused) and the parser (lenient: other fields are ignored, an invalid value drops the entry).
+ */
+export function cleanCampaign(raw: unknown, strict = true): { ok: true; campaign: Campaign } | { ok: false; error: string } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: "campaign must be an object of fields" };
+  // The PATCH refuses any other field; a hand edit keeps the campaign and loses the extra field on the next write.
+  const r = strict ? (raw as Record<string, unknown>) : Object.fromEntries(CAMPAIGN_FIELDS.map((k) => [k, (raw as Record<string, unknown>)[k]]));
+  for (const k of Object.keys(r)) {
+    if (SECRET_FIELD_RE.test(k)) return { ok: false, error: `"${k.slice(0, 40)}" looks like a secret: the registry never holds one` };
+    if (!(CAMPAIGN_FIELDS as readonly string[]).includes(k)) return { ok: false, error: `unknown campaign field "${k.slice(0, 40)}"` };
+  }
+  const name = cleanName(r.name);
+  if (!name) return { ok: false, error: `the campaign name must be 1 to ${NAME_MAX} characters` };
+  if (!isCampaignStatus(r.status)) return { ok: false, error: `the status must be one of ${CAMPAIGN_STATUSES.join(", ")}` };
+  if (typeof r.budget !== "number" || !Number.isFinite(r.budget) || r.budget <= 0) return { ok: false, error: "the budget must be a positive number" };
+  if (typeof r.currency !== "string" || !/^[A-Za-z]{1,8}$/.test(r.currency.trim())) return { ok: false, error: "the currency must be a code such as EUR or USD" };
+  const campaign: Campaign = { name, status: r.status, budget: r.budget, currency: r.currency.trim().toUpperCase() };
+  if (r.endsOn !== undefined && r.endsOn !== null && r.endsOn !== "") {
+    if (typeof r.endsOn !== "string" || !isDay(r.endsOn.trim())) return { ok: false, error: "endsOn must be a date written YYYY-MM-DD" };
+    campaign.endsOn = r.endsOn.trim();
+  }
+  if (r.url !== undefined && r.url !== null && r.url !== "") {
+    if (typeof r.url !== "string" || r.url.trim().length > ACCOUNT_VALUE_MAX || !httpUrl(r.url.trim())) return { ok: false, error: "url must be an http:// or https:// address" };
+    campaign.url = r.url.trim();
+  }
+  return { ok: true, campaign };
+}
+
+function parseCampaigns(raw: unknown): Campaign[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Campaign[] = [];
+  for (const c of raw) {
+    const r = cleanCampaign(c, false);
+    if (r.ok && !out.some((o) => o.name.toLowerCase() === r.campaign.name.toLowerCase())) out.push(r.campaign);
+  }
+  return out;
+}
+
 /** A trimmed managedBy of 1 to 80 chars, or "" (the author runs the socials). */
 function cleanManagedBy(v: unknown): string {
   return typeof v === "string" ? v.trim().slice(0, NAME_MAX) : "";
@@ -149,6 +214,8 @@ export function parseBrand(raw: unknown): Brand | null {
   if (managedBy) brand.managedBy = managedBy;
   const ads = parseAds(r.ads);
   if (ads) brand.ads = ads;
+  const campaigns = parseCampaigns(r.campaigns);
+  if (campaigns.length) brand.campaigns = campaigns;
   return brand;
 }
 
@@ -480,6 +547,25 @@ export function updateAccount(input: { id: unknown; channel: unknown; account: u
   if (Object.keys(entry).length > 0) accounts[input.channel] = entry;
   else delete accounts[input.channel];
   const next: Brand = { ...cur, accounts };
+  keepCorruptAside();
+  writeJsonAtomic(brandsFile(), { ...reg, brands: reg.brands.map((b) => (b.id === cur.id ? next : b)) });
+  return { ok: true, brand: next };
+}
+
+/**
+ * Adds one campaign to a project, or updates the one with the same name (any case) in place: there
+ * is never a duplicate. Checked in full before the file is read, so a refused call writes nothing.
+ */
+export function upsertCampaign(input: { id: unknown; campaign: unknown }): MutationResult {
+  if (!isBrandId(input.id)) return fail(400, "invalid id");
+  const c = cleanCampaign(input.campaign);
+  if (!c.ok) return fail(400, c.error);
+  const reg = editableRegistry();
+  const cur = reg.brands.find((b) => b.id === input.id);
+  if (!cur) return fail(404, "no such project");
+  const list = cur.campaigns ?? [];
+  const at = list.findIndex((o) => o.name.toLowerCase() === c.campaign.name.toLowerCase());
+  const next: Brand = { ...cur, campaigns: at >= 0 ? list.map((o, i) => (i === at ? c.campaign : o)) : [...list, c.campaign] };
   keepCorruptAside();
   writeJsonAtomic(brandsFile(), { ...reg, brands: reg.brands.map((b) => (b.id === cur.id ? next : b)) });
   return { ok: true, brand: next };

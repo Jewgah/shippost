@@ -16,6 +16,7 @@ import {
   removeBrand,
   updateAccount,
   updateBrand,
+  upsertCampaign,
   type MutationResult,
 } from "@/lib/brands";
 import { brandHasQueued } from "@/lib/linkedinQueue";
@@ -32,6 +33,8 @@ export const dynamic = "force-dynamic";
 //    runs that social's poster with --check against the project's keys file and records the result;
 //  - PATCH {id, name?, siteUrl?, repos?, managedBy?} renames or edits; PATCH {id, channel, account}
 //    sets or clears one social's public fields (lib/brands.ts updateAccount, never keysFile);
+//    PATCH {id, campaign: {name, status, budget, currency, endsOn?, url?}} adds an ad campaign or
+//    updates the one with the same name (lib/brands.ts upsertCampaign), until SP-ADS reads them from Meta;
 //    DELETE ?id= removes (not the main one, and not while it has posts queued). Its drafts and keys stay on disk.
 // Key values never appear in a response: posters print a handle, the registry holds public ids only.
 // The login email is not public: a GET from another site gets the list without it.
@@ -90,6 +93,10 @@ export async function PATCH(req: Request) {
   if (blocked) return blocked;
   const b = await body(req);
   if (!b) return bad("invalid JSON body");
+  if (b.campaign !== undefined) {
+    if (["channel", "account", "name", "siteUrl", "repos", "managedBy"].some((k) => b[k] !== undefined)) return bad("change a campaign on its own, not with other fields");
+    return answer(upsertCampaign({ id: b.id, campaign: b.campaign }));
+  }
   if (b.channel !== undefined || b.account !== undefined) {
     if (["name", "siteUrl", "repos", "managedBy"].some((k) => b[k] !== undefined)) return bad("change a project or one of its accounts, not both at once");
     return answer(updateAccount({ id: b.id, channel: b.channel, account: b.account }));

@@ -213,7 +213,7 @@ Posting from the X queue goes through the official X API with your own developer
 One install can draft for several projects: your own brand, a portfolio, a single product. With no
 registry the app has one project, built from `config.json` `brand`, and works exactly as before.
 
-- The registry is `~/.shippost/brands.json`: `{ "default": "<main id>", "brands": [ { "id", "name", "kind", "siteUrl", "repos", "accounts" } ] }`.
+- The registry is `~/.shippost/brands.json`: `{ "default": "<main id>", "brands": [ { "id", "name", "kind", "siteUrl", "repos", "accounts", "managedBy"?, "ads"?, "campaigns"? } ] }`.
   Add, rename or remove projects in **Settings, Projects and accounts**; the file can also be edited by hand.
 - `id` is 1 to 40 of `a-z`, `0-9` and `-`. `kind` is `portfolio` (drafts from every postable repo),
   `product` (drafts from its own `repos` only, each one also on the allowlist) or `personal`.
@@ -229,6 +229,22 @@ registry the app has one project, built from `config.json` `brand`, and works ex
   login email never leaves this machine: it is not in a log line, nor in a response to another site,
   and the file is written owner-only (`600`). **Settings, All accounts** (`/accounts`) lists every
   social of every project in one table: no account yet, created but not connected, or connected.
+- **Projects** (`/projects`, first link in the top bar) is the dashboard: one card per project, the main
+  one first and the ones someone else runs last ("run by <who>", read-only). Each social is a line of
+  three read-only checks worked out from the registry, never typed: account created, keys connected
+  (a passing Check after the keys last changed, or keys present on a social that has no Check yet, such
+  as the main project's LinkedIn browser session), post sent ("no post yet" until the post ledger
+  exists). A line with no account links to its form in Settings. The card counts "n of m plugged"
+  (keys connected), the page totals them, and each card ends with one next step: create the first
+  missing account, connect the first unconnected one, send a first post, start a paused campaign
+  (on a project someone else runs, the step is said as theirs).
+- Ad campaigns are typed by hand until they are read from Meta: the card's small form, or
+  `PATCH /api/brands {id, campaign: {name, status, budget, currency, endsOn?, url?}}`. `status` is
+  `draft`, `paused`, `running` or `ended`; `budget` a positive number; `endsOn` a `YYYY-MM-DD` day; `url`
+  http(s) only. The same name (any case) updates that campaign in place; picking a campaign in the
+  form fills it in, so a status change is one edit. A campaign holds no secret:
+  a field named like one is refused. The card's Ads line shows "no ad account" or the project's
+  `ads.ceiling`, then its campaigns.
 - A project whose socials someone else runs gets `"managedBy": "<who>"` (Settings, **Managed by**): it
   is tracked in the accounts table, and every queue action for it (add, approve, trigger) is refused
   with a message naming who runs it. The main project cannot be marked managed. Keys live in

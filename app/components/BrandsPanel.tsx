@@ -107,6 +107,24 @@ export default function BrandsPanel({ repos }: { repos: string[] }) {
   useEffect(() => {
     load();
   }, [load]);
+  // The Projects dashboard's "no account yet" links land here as #acc-<project>-<social>: once the
+  // projects are in, open that account form and bring it into view.
+  const loaded = brands !== null;
+  useEffect(() => {
+    if (!loaded) return;
+    let id = "";
+    try {
+      id = decodeURIComponent(window.location.hash.slice(1));
+    } catch {
+      return; // a malformed hash: nothing to open
+    }
+    if (!id.startsWith("acc-")) return;
+    const el = document.getElementById(id);
+    if (el instanceof HTMLDetailsElement) {
+      el.open = true;
+      el.scrollIntoView({ block: "center" });
+    }
+  }, [loaded]);
 
   const after = async (res: { ok: boolean; error?: string }) => {
     setError(res.ok ? "" : res.error || "that did not work");
@@ -269,7 +287,7 @@ export function AccountForm({
   };
 
   return (
-    <details className="mt-1 text-xs text-muted">
+    <details id={fid} className="mt-1 scroll-mt-24 text-xs text-muted">
       <summary className="cursor-pointer select-none hover:text-fg">Account details</summary>
       <form onSubmit={submit} className="mt-2 grid gap-3 sm:grid-cols-2">
         <label className="flex cursor-pointer items-center gap-2 sm:col-span-2">

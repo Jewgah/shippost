@@ -135,6 +135,16 @@ export default function TopBar({
           )}
         </Link>
         <div className="flex items-center gap-2">
+        {/* First in the bar: every project's checklist (app/projects/page.tsx). */}
+        <Link
+          href="/projects"
+          aria-current={path === "/projects" ? "page" : undefined}
+          className={`flex min-h-[36px] items-center rounded-full border px-3 text-xs font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:min-h-0 sm:py-1 ${
+            path === "/projects" ? "border-accent bg-accent text-bg" : "border-border text-muted hover:border-accent hover:text-fg"
+          }`}
+        >
+          Projects
+        </Link>
         {brands.length > 1 && (
           <label className="flex items-center gap-1.5 text-xs text-muted">
             <span className="hidden sm:inline">Project</span>
@@ -161,9 +171,9 @@ export default function TopBar({
             <Link
               key={c}
               href={channelHref(c)}
-              aria-current={c === cur ? "page" : undefined}
+              aria-current={c === cur && path !== "/projects" ? "page" : undefined}
               className={`rounded-full px-3 py-1 font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                c === cur ? "bg-accent text-bg" : "text-muted hover:text-fg"
+                c === cur && path !== "/projects" ? "bg-accent text-bg" : "text-muted hover:text-fg"
               }`}
             >
               {CHANNEL_LABEL[c]}
