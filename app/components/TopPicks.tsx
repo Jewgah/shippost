@@ -124,12 +124,12 @@ export default function TopPicks({
   }
 
   const item = queue.find((q) => q.option === active.n);
-  const chosen = picks[active.n] ?? item?.authorCard ?? defaults[active.n] ?? "hakolkal";
+  // A post with a link (section C) always gets a card. One without goes out with no first comment,
+  // like the viral post, unless the author picks a card here ("" = none).
+  const chosen = picks[active.n] ?? item?.authorCard ?? (active.firstComment ? defaults[active.n] ?? "hakolkal" : "");
   const known = (id: string) => cards.some((c) => c.id === id);
   // Only ids the board offers are sent: the API refuses anything outside the catalog.
-  // Native posts go out with no first comment unless the option has a real link (section C): the
-  // viral post had none, and a card always adds one.
-  const cardBody = () => (active.firstComment && known(chosen) ? { author: chosen } : {});
+  const cardBody = () => (known(chosen) ? { author: chosen } : {});
   const api = async (body: Record<string, unknown>) => {
     const r = await fetch("/api/linkedin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
@@ -142,7 +142,7 @@ export default function TopPicks({
     const flag = autoVideo ? { autoVideo: true } : {};
     if (item) {
       // An item queued before the cards existed gets the ones shown here, never silently the clip's.
-      if (active.firstComment && !item.authorCard) await api({ action: "cards", id: item.id, ...cardBody() });
+      if (known(chosen) && !item.authorCard) await api({ action: "cards", id: item.id, ...cardBody() });
       // Queued before 2026-12-09 as page post + repost: move it to the profile before it can go out.
       if (item.mode !== "personal" && item.status === "queued") await api({ action: "mode", id: item.id, mode: "personal" });
       const j = item.approved ? null : await api({ action: "approve", id: item.id, ...flag });
@@ -201,11 +201,13 @@ export default function TopPicks({
   };
 
   const pickCard = async (id: string) => {
-    setPicks((p) => ({ ...p, [active.n]: id }));
+    // A post with no link can go back to no comment: a second click on its card removes it.
+    const next = !active.firstComment && id === chosen ? "" : id;
+    setPicks((p) => ({ ...p, [active.n]: next }));
     if (!item) return; // held, sent with Approve / Post now
     setMsg(null);
     try {
-      await api({ action: "cards", id: item.id, author: id });
+      await api({ action: "cards", id: item.id, author: next });
       router.refresh();
     } catch (e) {
       setMsg((e as Error).message);
@@ -336,9 +338,14 @@ export default function TopPicks({
                 </div>
                 <div className="space-y-3">
                   <VideoStudio key={`v${active.n}`} date={date} option={active.n} hasVideo={Boolean(active.video)} hasImage={rendered.includes(active.n)} onImage={() => setMediaNonce((v) => v + 1)} topic={active.topic} visual={active.visual} />
-                  {!active.firstComment ? (
-                    <Section label="First comment">None: posted on its own, like the post that went viral.</Section>
-                  ) : cards.length > 0 ? (
+                  {!active.firstComment && (
+                    <Section label="First comment">
+                      {known(chosen)
+                        ? "Added by you. Click the card again to post without a comment."
+                        : `None: posted on its own, like the post that went viral.${cards.length > 0 ? " Pick a card below to add one." : ""}`}
+                    </Section>
+                  )}
+                  {cards.length > 0 ? (
                     <CommentCards cards={cards} slots={["author"]} value={{ page: "", author: chosen }} onPick={(_, id) => pickCard(id)} disabled={item?.status === "posting"} />
                   ) : (
                     active.firstComment && <Section label="First comment">{active.firstComment}</Section>

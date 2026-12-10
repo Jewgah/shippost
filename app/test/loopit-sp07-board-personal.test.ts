@@ -4,8 +4,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { DraftOption } from "@/lib/draftParser";
 
 // Acceptance checks (loopit SP-07): the dashboard board is personal-only. No page card picker, no
-// company or repost wording, the author card picker only when the post has a first comment, and
-// every queue item the board creates or touches is mode "personal".
+// company or repost wording, and every queue item the board creates or touches is mode "personal".
+// Changed on 2026-12-10 at the author's request ("cant pick first comment here"): the author card
+// picker shows on EVERY post. A post with no first comment starts on "None" and gets a comment only
+// when the author picks a card; a second click on that card takes it off again.
 // TopPicks is called as a plain function with inert hooks (no DOM in this repo), its tree is
 // rendered to static markup for the wording, and its buttons' handlers are called directly with a
 // stubbed fetch: nothing reaches the live app or LinkedIn.
@@ -108,6 +110,25 @@ async function click(tree: ReactElement, label: RegExp) {
   await (b.props as { onClick: () => unknown }).onClick();
 }
 
+// The card picker is a child component (not expanded in the tree): its onPick prop is called directly.
+function picker(n: ReactNode): ReactElement | null {
+  if (Array.isArray(n)) {
+    for (const c of n) {
+      const f = picker(c);
+      if (f) return f;
+    }
+    return null;
+  }
+  if (!isValidElement(n)) return null;
+  const p = n.props as { onPick?: unknown; children?: ReactNode };
+  return typeof p.onPick === "function" ? n : picker(p.children);
+}
+async function pick(tree: ReactElement, id: string) {
+  const el = picker(tree);
+  if (!el) throw new Error("no card picker on the board");
+  await (el.props as { onPick: (slot: string, id: string) => unknown }).onPick("author", id);
+}
+
 let calls: { url: string; body: Record<string, unknown> }[] = [];
 beforeEach(() => {
   calls = [];
@@ -138,12 +159,14 @@ describe("SP-07 board is personal-only", () => {
     expect(linkedin().every((c) => c.body.mode === undefined || c.body.mode === "personal")).toBe(true);
   });
 
-  it("a post with no first comment shows the None line and no card picker, and Post now keeps every item personal", async () => {
-    const { tree, text } = board([opt(3, ""), opt(4, "The repo: https://example.com/y")], [
+  it("a post with no first comment shows the None line and an unpicked Your comment picker, and Post now keeps every item personal", async () => {
+    const { tree, text, html } = board([opt(3, ""), opt(4, "The repo: https://example.com/y")], [
       { id: "old-company-item", option: 3, status: "queued", approved: false, mode: "company", pageCard: "hakolkal.gif", authorCard: "hakolkal.gif" },
     ]);
     expect(text).toMatch(/None: posted on its own/);
-    expect(text, "a card picker shows for a post with no first comment").not.toMatch(/your comment|page comment/i);
+    expect(text, "no author card picker on a post with no first comment").toMatch(/your comment/i);
+    expect(text, "a page card picker shows for a post with no first comment").not.toMatch(/page comment/i);
+    expect(html, "a card is pre-picked on a post with no first comment").not.toMatch(/aria-pressed="true"/);
     expect(text, "repost wording still rendered for a post with no first comment").not.toMatch(/repost/i);
     expect(text, "company wording still rendered for a post with no first comment").not.toMatch(/company/i);
 
@@ -154,5 +177,36 @@ describe("SP-07 board is personal-only", () => {
     expect(sent.some((c) => c.body.action === "trigger")).toBe(true);
     expect(sent.every((c) => c.body.mode === undefined || c.body.mode === "personal")).toBe(true);
     expect(sent.every((c) => c.body.page === undefined)).toBe(true);
+  });
+
+  it("a post with no first comment goes out with no comment unless a card is picked, and a second click takes the card off", async () => {
+    // Nothing picked, no queue item: Approve creates the item with no card and an empty comment.
+    const fresh = board([opt(5, "")]);
+    await click(fresh.tree, /approve/i);
+    const add = linkedin().find((c) => c.body.option === 5 && !c.body.action);
+    expect(add, "Approve did not create the item").toBeTruthy();
+    expect(add!.body.author, "a card was sent for a post with no first comment and no pick").toBeUndefined();
+    expect(add!.body.comment).toBe("");
+
+    // Queued with no card: picking one sends it to the item.
+    calls = [];
+    const queued = board([opt(5, "")], [{ id: "q5", option: 5, status: "queued", approved: false, mode: "personal", authorCard: null }]);
+    await pick(queued.tree, "brollwise");
+    expect(linkedin().some((c) => c.body.action === "cards" && c.body.id === "q5" && c.body.author === "brollwise")).toBe(true);
+
+    // Queued with that card: it shows as picked, and clicking it again removes it.
+    calls = [];
+    const picked = board([opt(5, "")], [{ id: "q5", option: 5, status: "queued", approved: false, mode: "personal", authorCard: "brollwise" }]);
+    expect(picked.html).toMatch(/aria-pressed="true"/);
+    expect(picked.text).not.toMatch(/None: posted on its own/);
+    await pick(picked.tree, "brollwise");
+    expect(linkedin().some((c) => c.body.action === "cards" && c.body.id === "q5" && c.body.author === "")).toBe(true);
+
+    // A post WITH a first comment never loses its card on a second click.
+    calls = [];
+    const linked = board([opt(6, "The repo: https://example.com/z")], [{ id: "q6", option: 6, status: "queued", approved: false, mode: "personal", authorCard: "brollwise" }]);
+    await pick(linked.tree, "brollwise");
+    expect(linkedin().some((c) => c.body.action === "cards" && c.body.id === "q6" && c.body.author === "brollwise")).toBe(true);
+    expect(linkedin().every((c) => c.body.author !== "")).toBe(true);
   });
 });

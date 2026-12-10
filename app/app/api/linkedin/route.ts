@@ -38,7 +38,7 @@ export const dynamic = "force-dynamic";
 // The manual LinkedIn post queue (see lib/linkedinQueue.ts). Nothing here is scheduled:
 //  - POST {date, option, mode, text, repost} adds an item and starts its 3 image renders;
 //  - POST {action: "trigger", id, image} posts the NEXT item, and only that one;
-//  - POST {action: "cards", id, page?, author?} picks the comment cards (lib/commentCards.ts);
+//  - POST {action: "cards", id, page?, author?} picks the comment cards (lib/commentCards.ts), "" removes one;
 //  - POST {action: "approve", id, autoVideo: true} (and an add with approved + autoVideo) also
 //    starts the option's video when it has none (lib/videoStart.ts), queued behind a running one;
 //  - GET lists the queue, and records a pick for every item that has been posted since.
@@ -299,6 +299,12 @@ function pickedCards(b: Record<string, unknown>): { fields: Partial<QueueItem> }
   const fields: Partial<QueueItem> = {};
   for (const [slot, field, textField] of [["page", "pageCard", "pageComment"], ["author", "authorCard", "comment"]] as const) {
     if (b[slot] === undefined || b[slot] === null) continue;
+    // "" takes the card off: no GIF and no comment line for that slot (the board's second click on a card).
+    if (b[slot] === "") {
+      fields[field] = undefined;
+      fields[textField] = "";
+      continue;
+    }
     const card = findCard(b[slot]);
     if (!card) return { error: `unknown comment card: ${String(b[slot]).slice(0, 60)}` };
     fields[field] = cardGif(card.id);

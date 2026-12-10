@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## fix(board): the first-comment card can be picked on any post, and taken off again (2026-12-10)
+
+**Problem:** A board post with no link showed "None: posted on its own" and no card picker at all, so the author could not add a first comment to it (a viral idea, for example). The line could also be wrong: an item queued earlier with a card still showed "None".
+
+**Solution:** The "Your comment" picker now shows on every board post. A post with no link starts with nothing picked and still goes out with no comment; picking a card adds that card's GIF and line, and a second click on it takes it off again. A post with a link keeps its default card and cannot lose it by a second click. The queue API accepts an empty card id for a slot, which removes that slot's GIF and comment line.
+
+**Files changed:** `app/components/TopPicks.tsx`, `app/app/api/linkedin/route.ts`, `app/test/loopit-sp07-board-personal.test.ts`, `app/test/commentCards.test.ts`
+
 ## test(smoke): add a read-only browser smoke test of the main screens, `npm run smoke` (2026-12-10)
 
 **Problem:** A UI change could break a screen (a menu that no longer opens, a toggle that adds cards at the bottom, a console error) and nobody would know until the author clicked through the live app by hand.

@@ -154,6 +154,17 @@ describe("POST /api/linkedin cards", () => {
     }
     expect(fs.readFileSync(path.join(qdir, "cards02.json"), "utf8")).toBe(before);
   });
+  it("an empty author id takes the card off: no GIF, no comment line, the page slot untouched", async () => {
+    put("cards05", { pageCard: "/keep/page.gif", pageComment: "keep" });
+    expect((await post({ action: "cards", id: "cards05", author: "brollwise" })).status).toBe(200);
+    expect(read("cards05").authorCard).toBe(gif("brollwise"));
+    expect((await post({ action: "cards", id: "cards05", author: "" })).status).toBe(200);
+    const it5 = read("cards05");
+    expect(it5.authorCard).toBeUndefined();
+    expect(it5.comment).toBe("");
+    expect(it5.pageCard).toBe("/keep/page.gif");
+    expect(it5.pageComment).toBe("keep");
+  });
   it("refuses an item that is posting with 409", async () => {
     put("cards03", { status: "posting" });
     expect((await post({ action: "cards", id: "cards03", author: "brollwise" })).status).toBe(409);
