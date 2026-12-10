@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(board): one Edit button, an instruction for the text or for the media (2026-12-10)
+
+**Problem:** The board had "Edit" (a link to the draft page) and "Edit with AI" (text only) side by side, and changing the media by instruction was hidden in the "About this media" panel, which only exists once a post has media.
+
+**Solution:** One "Edit" button opens a single instruction box with two actions: "Update the text" (the AI rewrite) and "Update the media" (the Media box takes the instruction and starts the render). On a post with no media yet the second action reads "Make the media": the media API now accepts an instruction there and shapes the first image from the post's own base prompt. "Edit by hand" in the box still opens the draft page. A media change on an approved post takes the approval off, like a text rewrite.
+
+**Files changed:** `app/components/TopPicks.tsx`, `app/components/VideoStudio.tsx`, `app/app/api/media-about/route.ts`, `app/test/mediaAboutFirstImage.test.ts`
+
 ## feat(board): "Edit with AI" on the board, and a queued post always carries the draft's current text (2026-12-10)
 
 **Problem:** The board had no AI edit: its "Edit" button opened the draft page, where the AI edit sits one more click away. And the queue kept the text a post was approved with, so a post edited after "Approve" would have gone out with its old wording. Separately, Chrome 158 threw "useEffect must not return anything besides a function" when the media chat was open.

@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 
 // "About this media" for a post's generated image or video: GET explains, in plain words, what it shows
 // and why it fits the post (cached per media file, refreshed when the file changes); POST turns the
-// author's change request into the next render's input (a rewritten image prompt, or a "changes" line in
+// author's change request (or, with no media yet, their direction for the first image) into the next render's input (a rewritten image prompt, or a "changes" line in
 // the video brief). The client then starts the render itself, through /api/render or /api/video.
 // Claude runs with no tools: the post text and the author's words are data only.
 
@@ -101,7 +101,9 @@ export async function POST(req: Request) {
   const instruction = cleanField(body.instruction, 1000);
   if (!instruction) return bad("say what to change");
   const m = load(p.date, p.option);
-  if (!m?.kind) return bad("this post has no media yet", 404);
+  if (!m) return bad("no such option", 404);
+  // No media yet: the author's words shape the post's FIRST image, from the prompt a plain
+  // "Generate image" would have used.
 
   if (m.kind === "video") {
     // The next render reads the brief: keep it, add what to change.

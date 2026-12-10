@@ -70,7 +70,9 @@ export default function TopPicks({
   const [sel, setSel] = useState(() => Math.max(0, shown.findIndex((o) => o.n === pick)));
   const active = shown[Math.min(sel, shown.length - 1)];
   const listRef = useRef<HTMLUListElement>(null);
-  // "Edit with AI": the instruction box under the buttons, and the option being rewritten.
+  // "Edit": the instruction box under the buttons, the option being rewritten, and a media change
+  // on its way to that option's Media box.
+  const [mediaAsk, setMediaAsk] = useState<{ n: number; text: string } | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
   const [aiPrompt, setAiPrompt] = useState("");
   const [aiBusy, setAiBusy] = useState<number | null>(null);
@@ -245,6 +247,25 @@ export default function TopPicks({
     }
   };
 
+  // The same box, for the media: the Media box takes the instruction and starts the render.
+  const mediaEdit = async () => {
+    const prompt = aiPrompt.trim();
+    if (!prompt || aiBusy !== null) return;
+    setMsg(null);
+    try {
+      // Same rule as a text rewrite: new media the author has not seen never goes out on an old approval.
+      const wasApproved = item?.status === "queued" && item.approved;
+      if (wasApproved) await api({ action: "approve", id: item.id, approved: false });
+      setMediaAsk({ n: active.n, text: prompt });
+      setAiPrompt("");
+      setAiOpen(false);
+      setMsg(`Media change sent: follow it in the Media box.${wasApproved ? " The approval is off: look at the new media, then approve it again." : ""}`);
+      if (wasApproved) router.refresh();
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  };
+
   const pickCard = async (id: string) => {
     // A post with no link can go back to no comment: a second click on its card removes it.
     const next = !active.firstComment && id === chosen ? "" : id;
@@ -348,12 +369,13 @@ export default function TopPicks({
                   <button type="button" onClick={() => move(1)} disabled={sel >= shown.length - 1} className="rounded-md border border-border px-2 py-1 text-xs text-muted hover:text-fg disabled:opacity-40" aria-label="Next">
                     ↓
                   </button>
-                  <Link href={`/draft/${date}?option=${active.n}`} className="rounded-md border border-border px-2 py-1 text-xs text-muted hover:text-fg">
-                    Edit
-                  </Link>
-                  {item?.status !== "posting" && (
+                  {item?.status === "posting" ? (
+                    <Link href={`/draft/${date}?option=${active.n}`} className="rounded-md border border-border px-2 py-1 text-xs text-muted hover:text-fg">
+                      Edit
+                    </Link>
+                  ) : (
                     <button type="button" onClick={() => setAiOpen((v) => !v)} aria-expanded={aiOpen} className="rounded-md border border-border px-2 py-1 text-xs text-muted hover:border-accent/60 hover:text-fg">
-                      Edit with AI
+                      Edit
                     </button>
                   )}
                   {item?.status !== "posting" && (
@@ -381,20 +403,26 @@ export default function TopPicks({
               {aiOpen && item?.status !== "posting" && (
                 <div className="flex flex-wrap items-end gap-2 rounded-md border border-border bg-elevated p-3">
                   <label className="min-w-0 flex-1 text-xs text-muted">
-                    What should change in this post?
+                    What should change? Say it in your own words, then pick what it applies to.
                     <textarea
                       value={aiPrompt}
                       onChange={(e) => setAiPrompt(e.target.value)}
                       rows={2}
                       maxLength={800}
                       disabled={aiBusy !== null}
-                      placeholder="e.g. shorter, drop the demo line, end on a sharper question"
+                      placeholder="e.g. shorter, drop the demo line / a photo of a messy desk at night, no text in the image"
                       className="mt-1 block w-full rounded-md border border-border bg-bg px-2 py-1.5 text-sm text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-60"
                     />
                   </label>
                   <button type="button" onClick={aiEdit} disabled={aiBusy !== null || !aiPrompt.trim()} className="rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50">
-                    {aiBusy !== null ? "Rewriting… (about a minute)" : "Rewrite"}
+                    {aiBusy !== null ? "Rewriting… (about a minute)" : "Update the text"}
                   </button>
+                  <button type="button" onClick={mediaEdit} disabled={aiBusy !== null || !aiPrompt.trim()} className="rounded-md border border-accent px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/10 disabled:opacity-50">
+                    {media.videoSrc || media.imageSrc ? "Update the media" : "Make the media"}
+                  </button>
+                  <Link href={`/draft/${date}?option=${active.n}`} className="px-1 py-1.5 text-xs text-muted underline-offset-2 hover:text-fg hover:underline">
+                    Edit by hand
+                  </Link>
                 </div>
               )}
               {msg && <p className="rounded-md bg-elevated px-3 py-2 text-xs text-fg">{msg}</p>}
@@ -406,7 +434,7 @@ export default function TopPicks({
                   <LinkedInPreview key={active.n} companyPost={active.companyPost} brandName={brandName} hasLogo={hasLogo} companyMode={false} authorName={authorName} hasAvatar={hasAvatar} {...media} />
                 </div>
                 <div className="space-y-3">
-                  <VideoStudio key={`v${active.n}`} date={date} option={active.n} hasVideo={Boolean(active.video)} hasImage={rendered.includes(active.n)} onImage={() => setMediaNonce((v) => v + 1)} topic={active.topic} visual={active.visual} />
+                  <VideoStudio key={`v${active.n}`} date={date} option={active.n} hasVideo={Boolean(active.video)} hasImage={rendered.includes(active.n)} onImage={() => setMediaNonce((v) => v + 1)} topic={active.topic} visual={active.visual} ask={mediaAsk?.n === active.n ? mediaAsk.text : null} onAskTaken={() => setMediaAsk(null)} />
                   {!active.firstComment && (
                     <Section label="First comment">
                       {known(chosen)

@@ -9,7 +9,9 @@ type Job = { state: "queued" | "running" | "waiting" | "done" | "failed"; phase?
 
 // One-button video for the selected post, plus a planning chat with Claude (local, on the
 // subscription) that knows the post and ends with a brief the render then follows.
-export default function VideoStudio({ date, option, hasVideo, hasImage = false, onImage, topic = "", visual = "" }: { date: string; option: number; hasVideo: boolean; hasImage?: boolean; onImage?: () => void; topic?: string; visual?: string }) {
+// `ask` is a media change typed in the board's Edit box: taken once (`onAskTaken` clears it on the
+// board), then handled like the About panel's regenerate.
+export default function VideoStudio({ date, option, hasVideo, hasImage = false, onImage, topic = "", visual = "", ask = null, onAskTaken }: { date: string; option: number; hasVideo: boolean; hasImage?: boolean; onImage?: () => void; topic?: string; visual?: string; ask?: string | null; onAskTaken?: () => void }) {
   const router = useRouter();
   const [job, setJob] = useState<Job | null>(null);
   const [chat, setChat] = useState<Msg[]>([]);
@@ -167,14 +169,39 @@ export default function VideoStudio({ date, option, hasVideo, hasImage = false, 
       setSuggesting(false);
     }
   };
+  // The author's words become the next render's input, then the render starts (image or video).
+  const applyChange = async (instruction: string) => {
+    const r = await fetch("/api/media-about", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ date, option, instruction }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    return j as { kind: "image" | "video"; prompt?: string; videoKind?: VideoKind };
+  };
+  const askRef = useRef({ applyChange, onAskTaken });
+  askRef.current = { applyChange, onAskTaken };
+  useEffect(() => {
+    if (!ask) return;
+    const { applyChange, onAskTaken } = askRef.current;
+    onAskTaken?.(); // cleared on the board first, so a remount never runs it twice
+    setErr(null);
+    setStatus("Preparing your media change…");
+    applyChange(ask)
+      .then(async (j) => {
+        setStatus(null);
+        if (j.kind === "image") await image(j.prompt);
+        else await make(j.videoKind);
+      })
+      .catch((e) => {
+        setStatus(null);
+        setErr((e as Error).message);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ask]);
   const regenerate = async () => {
     if (!change.trim()) return;
     setAbout((a) => ({ ...a, loading: true }));
     setErr(null);
     try {
-      const r = await fetch("/api/media-about", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ date, option, instruction: change }) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+      const j = await applyChange(change);
       setAbout(null);
       setChange("");
       if (j.kind === "image") await image(j.prompt);
