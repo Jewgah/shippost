@@ -56,7 +56,11 @@ export default function VideoStudio({ date, option, hasVideo, hasImage = false, 
     const t = setInterval(load, 5000);
     return () => clearInterval(t);
   }, [active, load]);
-  useEffect(() => endRef.current?.scrollIntoView({ block: "nearest" }), [chat.length, open]);
+  // Braces on purpose: Chrome 158 returns a Promise from scrollIntoView, and an effect that returns
+  // one is a React error ("useEffect must not return anything besides a function").
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "nearest" });
+  }, [chat.length, open]);
 
   const post = async (body: Record<string, unknown>) => {
     const r = await fetch("/api/video", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft: date, option, ...body }) });

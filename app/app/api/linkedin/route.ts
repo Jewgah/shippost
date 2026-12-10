@@ -39,6 +39,7 @@ export const dynamic = "force-dynamic";
 //  - POST {date, option, mode, text, repost} adds an item and starts its 3 image renders;
 //  - POST {action: "trigger", id, image} posts the NEXT item, and only that one;
 //  - POST {action: "cards", id, page?, author?} picks the comment cards (lib/commentCards.ts), "" removes one;
+//  - POST {action: "text", id} re-reads a queued profile post's text from its draft (after an edit);
 //  - POST {action: "approve", id, autoVideo: true} (and an add with approved + autoVideo) also
 //    starts the option's video when it has none (lib/videoStart.ts), queued behind a running one;
 //  - GET lists the queue, and records a pick for every item that has been posted since.
@@ -102,6 +103,7 @@ export async function POST(req: Request) {
   if (b.action === "followups") return followups(b);
   if (b.action === "approve") return approve(b);
   if (b.action === "cards") return pickCards(b);
+  if (b.action === "text") return syncText(b);
   return b.action === "trigger" ? trigger(b) : addToQueue(b);
 }
 
@@ -191,6 +193,30 @@ async function addToQueue(b: Record<string, unknown>) {
   );
   const video = b.approved === true && b.autoVideo === true ? autoVideo(date, opt) : null;
   return NextResponse.json({ ok: true, item, video });
+}
+
+/**
+ * Re-read a queued profile post's text from its draft. The queue keeps the text an item was created
+ * with, so without this a post edited after "Approve" would go out with its old wording. Comments,
+ * cards and the approval stay as they are.
+ */
+function syncText(b: Record<string, unknown>) {
+  const id = b.id;
+  if (!isQueueId(id)) return bad("invalid id");
+  const item = readItem(id);
+  if (!item) return bad("no such queue item", 404);
+  if (item.status !== "queued") return bad(`this post is ${item.status}, not queued`, 409);
+  if (item.mode !== "personal") return bad("only a post on your profile is refreshed from its draft", 409);
+  let md: string;
+  try {
+    md = fs.readFileSync(path.join(loadConfig().resolved.draftsDir, `${item.draft}.md`), "utf8");
+  } catch {
+    return bad("the draft is gone", 404);
+  }
+  const text = parseDraft(md).options.find((o) => o.n === item.option)?.companyPost.trim() ?? "";
+  if (!text || text.length > 3000) return bad("the draft's post text must be 1-3000 characters");
+  writeItem({ ...item, text });
+  return NextResponse.json({ ok: true, item: readItem(id) });
 }
 
 /**

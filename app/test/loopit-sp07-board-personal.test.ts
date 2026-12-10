@@ -174,6 +174,10 @@ describe("SP-07 board is personal-only", () => {
     const sent = linkedin();
     expect(sent.length, "Post now on a queued item calls the queue API").toBeGreaterThan(0);
     expect(sent.some((c) => c.body.action === "mode" && c.body.id === "old-company-item" && c.body.mode === "personal")).toBe(true);
+    // The queued item takes the draft's current text before it goes out (added 2026-12-10).
+    const order = sent.map((c) => c.body.action);
+    expect(order.indexOf("text"), "the queued text is not refreshed before Post now").toBeGreaterThan(-1);
+    expect(order.indexOf("text")).toBeLessThan(order.indexOf("trigger"));
     expect(sent.some((c) => c.body.action === "trigger")).toBe(true);
     expect(sent.every((c) => c.body.mode === undefined || c.body.mode === "personal")).toBe(true);
     expect(sent.every((c) => c.body.page === undefined)).toBe(true);

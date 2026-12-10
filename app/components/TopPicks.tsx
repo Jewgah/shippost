@@ -70,6 +70,10 @@ export default function TopPicks({
   const [sel, setSel] = useState(() => Math.max(0, shown.findIndex((o) => o.n === pick)));
   const active = shown[Math.min(sel, shown.length - 1)];
   const listRef = useRef<HTMLUListElement>(null);
+  // "Edit with AI": the instruction box under the buttons, and the option being rewritten.
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState("");
+  const [aiBusy, setAiBusy] = useState<number | null>(null);
   // Cards picked on this page, per option, until the item exists to hold them.
   const [picks, setPicks] = useState<Record<number, string>>({});
 
@@ -145,6 +149,8 @@ export default function TopPicks({
       if (known(chosen) && !item.authorCard) await api({ action: "cards", id: item.id, ...cardBody() });
       // Queued before 2026-12-09 as page post + repost: move it to the profile before it can go out.
       if (item.mode !== "personal" && item.status === "queued") await api({ action: "mode", id: item.id, mode: "personal" });
+      // The queue keeps the text an item was created with: take the draft's current one, edited or not.
+      if (item.status === "queued") await api({ action: "text", id: item.id });
       const j = item.approved ? null : await api({ action: "approve", id: item.id, ...flag });
       return { id: item.id, video: j?.video ?? null };
     }
@@ -153,6 +159,8 @@ export default function TopPicks({
     return { id: j.item.id, video: j.video ?? null };
   };
   const act = async (kind: "approve" | "unapprove" | "post") => {
+    // Approving mid-rewrite would queue the wording that is about to be replaced.
+    if (aiBusy !== null && kind !== "unapprove") return setMsg("A rewrite is running: wait for it to finish, then read the post.");
     setBusy(kind);
     setMsg(null);
     try {
@@ -197,6 +205,43 @@ export default function TopPicks({
       setMsg((e as Error).message);
     } finally {
       setBusy(null);
+    }
+  };
+
+  // Rewrite this post with the author's instruction (the same engine as the draft page's AI edit).
+  // A post already in the queue then takes the new text, and loses its approval until it is read.
+  const aiEdit = async () => {
+    const prompt = aiPrompt.trim();
+    if (!prompt || aiBusy !== null) return;
+    const n = active.n;
+    const queued = item?.status === "queued" ? item : null;
+    setAiBusy(n);
+    setMsg(null);
+    try {
+      const r = await fetch("/api/edit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ date, option: n, prompt }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.started === false) throw new Error(j.error || (j.running ? "Another generation is running: try again in a minute." : "Couldn't start the edit."));
+      // ponytail: poll the shared run state, same as the draft page's button
+      for (;;) {
+        await new Promise((res) => setTimeout(res, 3000));
+        const s = await (await fetch("/api/generate", { cache: "no-store" })).json().catch(() => ({ running: true }));
+        if (s.running) continue;
+        if (!s.lastResult?.ok) throw new Error(s.lastResult?.error || "The edit failed: see drafts/.run.log");
+        break;
+      }
+      // Approved with the old wording: the approval comes off first, so the scheduler can never post
+      // a rewrite the author has not read.
+      // Sent whatever the board last knew: the approval may have been given while the rewrite ran.
+      if (queued) await api({ action: "approve", id: queued.id, approved: false });
+      if (queued) await api({ action: "text", id: queued.id });
+      setAiPrompt("");
+      setAiOpen(false);
+      setMsg(queued?.approved ? "Post rewritten. It was approved with the old text, so the approval is off: read it, then approve it again." : "Post rewritten.");
+      router.refresh();
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setAiBusy(null);
     }
   };
 
@@ -307,6 +352,11 @@ export default function TopPicks({
                     Edit
                   </Link>
                   {item?.status !== "posting" && (
+                    <button type="button" onClick={() => setAiOpen((v) => !v)} aria-expanded={aiOpen} className="rounded-md border border-border px-2 py-1 text-xs text-muted hover:border-accent/60 hover:text-fg">
+                      Edit with AI
+                    </button>
+                  )}
+                  {item?.status !== "posting" && (
                     <button type="button" disabled={!!busy} onClick={remove} title="Not relevant: take it off the list, the next pick slides in" className="rounded-md border border-border px-2 py-1 text-xs text-muted hover:border-red-400/60 hover:text-red-400 disabled:opacity-50">
                       {busy === "remove" ? "…" : "Remove"}
                     </button>
@@ -328,6 +378,25 @@ export default function TopPicks({
                 </div>
               </div>
 
+              {aiOpen && item?.status !== "posting" && (
+                <div className="flex flex-wrap items-end gap-2 rounded-md border border-border bg-elevated p-3">
+                  <label className="min-w-0 flex-1 text-xs text-muted">
+                    What should change in this post?
+                    <textarea
+                      value={aiPrompt}
+                      onChange={(e) => setAiPrompt(e.target.value)}
+                      rows={2}
+                      maxLength={800}
+                      disabled={aiBusy !== null}
+                      placeholder="e.g. shorter, drop the demo line, end on a sharper question"
+                      className="mt-1 block w-full rounded-md border border-border bg-bg px-2 py-1.5 text-sm text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-60"
+                    />
+                  </label>
+                  <button type="button" onClick={aiEdit} disabled={aiBusy !== null || !aiPrompt.trim()} className="rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50">
+                    {aiBusy !== null ? "Rewriting… (about a minute)" : "Rewrite"}
+                  </button>
+                </div>
+              )}
               {msg && <p className="rounded-md bg-elevated px-3 py-2 text-xs text-fg">{msg}</p>}
               {/* Wide screens: the post (3/5) on the left, the video panel and the
                   rest of the option beside it, so nothing hides behind a scroll. */}

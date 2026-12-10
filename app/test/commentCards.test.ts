@@ -179,6 +179,19 @@ describe("POST /api/linkedin cards", () => {
     expect((await post({ date: DRAFT, option: 1, mode: "company", text: "A post body.", repost: "A caption.", author: "../config" })).status).toBe(400);
     expect(fs.readdirSync(qdir).length).toBe(n);
   });
+  it("the text action re-reads a queued profile post from its draft and touches nothing else", async () => {
+    put("text01", { mode: "personal", text: "old wording", comment: "kept", authorCard: gif("brollwise"), approved: true });
+    expect((await post({ action: "text", id: "text01" })).status).toBe(200);
+    expect(read("text01")).toMatchObject({ text: "A post body.", comment: "kept", authorCard: gif("brollwise"), approved: true, mode: "personal" });
+    // Not a company post, not a post that is going out, not an item whose draft is gone.
+    put("text02", { mode: "company", text: "old" });
+    put("text03", { mode: "personal", text: "old", status: "posting" });
+    put("text04", { mode: "personal", text: "old", draft: "2026-10-02_120000" });
+    expect((await post({ action: "text", id: "text02" })).status).toBe(409);
+    expect((await post({ action: "text", id: "text03" })).status).toBe(409);
+    expect((await post({ action: "text", id: "text04" })).status).toBe(404);
+    for (const id of ["text02", "text03", "text04"]) expect(read(id).text).toBe("old");
+  });
   it("switching mode keeps a picked card's own line", async () => {
     put("cards04", { mode: "company", authorCard: gif("brollwise"), comment: CARDS[1].text });
     const r = await post({ action: "mode", id: "cards04", mode: "personal" });

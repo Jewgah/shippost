@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(board): "Edit with AI" on the board, and a queued post always carries the draft's current text (2026-12-10)
+
+**Problem:** The board had no AI edit: its "Edit" button opened the draft page, where the AI edit sits one more click away. And the queue kept the text a post was approved with, so a post edited after "Approve" would have gone out with its old wording. Separately, Chrome 158 threw "useEffect must not return anything besides a function" when the media chat was open.
+
+**Solution:** An "Edit with AI" button next to "Edit" opens a one-line instruction box; "Rewrite" runs the same engine as the draft page's edit and reloads the post. A new queue action re-reads a queued profile post's text from its draft; the board calls it after an AI edit and before every Approve / Post now. A post that was already approved loses its approval when the AI rewrites it, so the scheduler never posts wording the author has not read. The media chat's scroll effect no longer returns the Promise that Chrome 158 gives back from `scrollIntoView`.
+
+**Files changed:** `app/components/TopPicks.tsx`, `app/app/api/linkedin/route.ts`, `app/components/VideoStudio.tsx`, `app/test/commentCards.test.ts`, `app/test/loopit-sp07-board-personal.test.ts`
+
 ## fix(board): the first-comment card can be picked on any post, and taken off again (2026-12-10)
 
 **Problem:** A board post with no link showed "None: posted on its own" and no card picker at all, so the author could not add a first comment to it (a viral idea, for example). The line could also be wrong: an item queued earlier with a card still showed "None".
