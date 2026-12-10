@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## fix(notify): a notification click brings the open shippost tab forward even when several Chromes run (2026-12-10)
+
+**Problem:** Clicking a shippost notification still opened a new Chrome window. The click script asked "Google Chrome" by name; with a second Chrome running (a test browser, or one started with its own `--user-data-dir`) the wrong one answered, had no shippost tab, and the script fell back to a new window.
+
+**Solution:** The script now finds the everyday Chrome by process id (the one started without `--user-data-dir`) and talks to that one only. It looks for the tab on `localhost:3030`, points it at the page the notification is about, and brings its window forward. Errors from that step are written to `app/.dashboard.log`. With no such Chrome or no such tab, it still opens a new window as before.
+
+**Files changed:** `app/scripts/open-dashboard.sh`
+
 ## feat(board): one Edit button, an instruction for the text or for the media (2026-12-10)
 
 **Problem:** The board had "Edit" (a link to the draft page) and "Edit with AI" (text only) side by side, and changing the media by instruction was hidden in the "About this media" panel, which only exists once a post has media.

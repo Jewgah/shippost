@@ -14,28 +14,29 @@ fi
 # desktop (Jordan, 09-Dec-2026: a new window every click, on a Mac with many desktops). The URL is
 # only changed when it differs, so an open page is not reloaded for nothing. First run: macOS asks
 # once to let terminal-notifier control Chrome.
-if pgrep -xq "Google Chrome"; then
-  found="$(osascript - "$url" <<'OSA' 2>/dev/null
-on run argv
-  set target to item 1 of argv
-  tell application "Google Chrome"
-    repeat with w in windows
-      set i to 0
-      repeat with t in tabs of w
-        set i to i + 1
-        if (URL of t) starts with "http://localhost:3030" then
-          if (URL of t) is not target then set URL of t to target
-          set active tab index of w to i
-          set index of w to 1
-          activate
-          return "found"
-        end if
-      end repeat
-    end repeat
-  end tell
-  return "none"
-end run
-OSA
+# Several Chromes can run at once (a test browser, a second profile started with its own
+# --user-data-dir). Asked by NAME, the wrong one answered, had no shippost tab, and a new window
+# opened anyway (Jordan, 10-Dec-2026). So the everyday Chrome is addressed by process id.
+main="$(ps -axo pid=,args= | awk '/\/Google Chrome\.app\/Contents\/MacOS\/Google Chrome( |$)/ && !/--user-data-dir/ {print $1; exit}')"
+if [ -n "$main" ]; then
+  found="$(osascript -l JavaScript - "$main" "$url" <<'JXA' 2>>"$app/.dashboard.log"
+function run(argv) {
+  const chrome = Application(Number(argv[0]));
+  const target = argv[1];
+  for (const w of chrome.windows()) {
+    const tabs = w.tabs();
+    for (let i = 0; i < tabs.length; i++) {
+      if (!tabs[i].url().startsWith("http://localhost:3030")) continue;
+      if (tabs[i].url() !== target) tabs[i].url = target;
+      w.activeTabIndex = i + 1;
+      w.index = 1;
+      chrome.activate();
+      return "found";
+    }
+  }
+  return "none";
+}
+JXA
 )"
   [ "$found" = "found" ] && exit 0
 fi
