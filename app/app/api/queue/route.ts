@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { brandArg, brandFromRequest, keysFileFor } from "@/lib/brands";
-import { blockCrossSite } from "@/lib/guard";
+import { blockCrossSite, refuseManaged } from "@/lib/guard";
 import { isDraftId } from "@/lib/draftId";
 import { parseDraft } from "@/lib/draftParser";
 import { channelDir } from "@/lib/channel";
@@ -22,6 +22,7 @@ export const dynamic = "force-dynamic";
 //  - POST {channel, date, option, text} adds a "queued" item from that channel's own draft;
 //  - POST {channel, action: "approve", id, approved?} approves (or un-approves) a queued item;
 //  - POST {channel, action: "trigger", id} is refused: nothing is posted on these channels yet;
+//  - every POST is refused (409) for a project with `managedBy` set: tracked here, never posted from here;
 //  - DELETE ?channel=c&id= removes a queued or failed item.
 // The channel comes as `?channel=` and/or `channel` in the body; both given and different is a 400.
 
@@ -71,6 +72,9 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const blocked = blockCrossSite(req);
   if (blocked) return blocked;
+  // A project whose socials someone else runs: no add, approve or trigger (lib/guard.ts).
+  const managed = refuseManaged(req);
+  if (managed) return managed;
   let b: Record<string, unknown> = {};
   try {
     const parsed = await req.json();

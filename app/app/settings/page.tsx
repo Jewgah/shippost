@@ -24,7 +24,7 @@ export default function SettingsPage() {
         postCount={s.recentPostCount}
       />
       {/* Same card as SettingsPanel's sections. */}
-      <section className="mt-4 grid gap-4 rounded-2xl border border-border bg-surface p-6 md:grid-cols-[14rem_minmax(0,1fr)] md:gap-8">
+      <section className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 rounded-2xl border border-border bg-surface p-6 md:grid-cols-[14rem_minmax(0,1fr)] md:gap-8">
         <div>
           <h2 className="text-sm font-semibold text-fg">Projects and accounts</h2>
           <p className="mt-1 text-xs text-muted">

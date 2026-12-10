@@ -220,7 +220,18 @@ registry the app has one project, built from `config.json` `brand`, and works ex
 - The main project keeps today's folders. Any other project lives in `<draftsDir>/brands/<id>/<channel>/`
   (drafts, picks, rejects, corpus, `.queue/`). Removing a project keeps its folder and keys; adding the
   same id again brings them back. A project with posts still queued cannot be removed.
-- `accounts` holds public identifiers only (`handle`, `pageId`, `instagramId`, `username`). Keys live in
+- `accounts` holds public identifiers only (`handle`, `pageId`, `instagramId`, `username`), plus `url`
+  (the profile address, http(s) only), `loginEmail` (the address the account was opened with),
+  `created` (true once the account exists, keys or not) and `sharedFrom` (the id of the project whose
+  account this social uses, for example one personal Reddit account for every project). Type them in
+  **Settings, Projects and accounts, Account details**, or `PATCH /api/brands {id, channel, account}`;
+  an empty value clears a field. A password, a token or a recovery code is refused, never stored. The
+  login email never leaves this machine: it is not in a log line, nor in a response to another site,
+  and the file is written owner-only (`600`). **Settings, All accounts** (`/accounts`) lists every
+  social of every project in one table: no account yet, created but not connected, or connected.
+- A project whose socials someone else runs gets `"managedBy": "<who>"` (Settings, **Managed by**): it
+  is tracked in the accounts table, and every queue action for it (add, approve, trigger) is refused
+  with a message naming who runs it. The main project cannot be marked managed. Keys live in
   `~/.shippost/keys/<id>/<channel>.json` (`chmod 600`); the main project's X keys stay in
   `~/.shippost/x-keys.json`. No route ever returns a key value. A write rewrites the file from what the
   app understands, so unknown fields are dropped; a file that does not parse is kept aside as

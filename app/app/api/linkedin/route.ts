@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { loadConfig } from "@/lib/config";
-import { blockCrossSite, refuseOtherProject } from "@/lib/guard";
+import { blockCrossSite, refuseManaged, refuseOtherProject } from "@/lib/guard";
 import { isDraftId } from "@/lib/draftId";
 import { parseDraft } from "@/lib/draftParser";
 import { defaultComment, defaultPageComment } from "@/lib/firstComment";
@@ -104,6 +104,8 @@ function brandQueue(brand: string, q: URLSearchParams) {
 export async function POST(req: Request) {
   const blocked = blockCrossSite(req);
   if (blocked) return blocked;
+  const managed = refuseManaged(req);
+  if (managed) return managed;
   const other = refuseOtherProject(req);
   if (other) return other;
 

@@ -38,9 +38,34 @@ export type AccountChannel = (typeof ACCOUNT_CHANNELS)[number];
 export const isAccountChannel = (v: unknown): v is AccountChannel =>
   typeof v === "string" && (ACCOUNT_CHANNELS as readonly string[]).includes(v);
 
-/** The only fields an account entry may carry: public identifiers and the keys file's path. */
-const ACCOUNT_FIELDS = ["handle", "pageId", "instagramId", "username", "keysFile"] as const;
-export type AccountEntry = Partial<Record<(typeof ACCOUNT_FIELDS)[number], string>>;
+/**
+ * The only text fields an account entry may carry: public identifiers, the keys file's path, the
+ * profile address, the address the account was opened with, and the project whose account this
+ * social borrows (`sharedFrom`, e.g. the author's one personal Reddit account). Plus `created`.
+ */
+const ACCOUNT_FIELDS = ["handle", "pageId", "instagramId", "username", "keysFile", "url", "loginEmail", "sharedFrom"] as const;
+export type AccountEntry = Partial<Record<(typeof ACCOUNT_FIELDS)[number], string>> & {
+  /** The account exists on the social, keys connected or not. */
+  created?: boolean;
+};
+
+/** What PATCH {id, channel, account} may set. Never `keysFile`: its path is derived (keysFileFor). */
+export const WRITABLE_ACCOUNT_FIELDS = ["handle", "pageId", "instagramId", "username", "url", "loginEmail", "created", "sharedFrom"] as const;
+/** A field named like a secret is refused: the registry never holds a password, a token or a recovery code. */
+export const SECRET_FIELD_RE = /pass|secret|token|recovery|backup|otp|mfa|2fa|totp|cookie|session|api_?key|credential|private|pin$/i;
+export const ACCOUNT_VALUE_MAX = 200;
+
+/** PURE. An http(s) address, or null. A bare host, ftp: and javascript: are not. */
+export function httpUrl(v: string): string | null {
+  try {
+    const u = new URL(v);
+    // No user:password@ in an address: the registry never holds a secret.
+    return (u.protocol === "http:" || u.protocol === "https:") && u.hostname && !u.username && !u.password ? v : null;
+  } catch {
+    return null;
+  }
+}
+export const isLoginEmail = (v: string): boolean => /^[^\s@]+@[^\s@]+$/.test(v);
 
 export interface Brand {
   id: string;
@@ -50,6 +75,8 @@ export interface Brand {
   /** Repo paths from the postable allowlist; a product brand's drafts are mined from these only. */
   repos: string[];
   accounts: Partial<Record<AccountChannel, AccountEntry>>;
+  /** Who runs this project's socials when it is not the author (e.g. "a partner"): tracked here, never posted from here. */
+  managedBy?: string;
   ads?: { metaAdAccountId: string; ceiling: { amount: number; currency: string } };
 }
 
@@ -82,6 +109,10 @@ function parseAccounts(raw: unknown): Brand["accounts"] {
       const v = (a as Record<string, unknown>)[f];
       if (typeof v === "string" && v.trim()) entry[f] = v.trim();
     }
+    // A hand edit that is not an http(s) address never reaches a link; a bad project id is not a pointer.
+    if (entry.url && !httpUrl(entry.url)) delete entry.url;
+    if (entry.sharedFrom && !isBrandId(entry.sharedFrom)) delete entry.sharedFrom;
+    if ((a as Record<string, unknown>).created === true) entry.created = true;
     out[ch] = entry;
   }
   return out;
@@ -93,6 +124,11 @@ function parseAds(raw: unknown): Brand["ads"] | undefined {
   const c = ceiling as Record<string, unknown> | undefined;
   if (typeof metaAdAccountId !== "string" || !c || typeof c.amount !== "number" || typeof c.currency !== "string") return undefined;
   return { metaAdAccountId, ceiling: { amount: c.amount, currency: c.currency } };
+}
+
+/** A trimmed managedBy of 1 to 80 chars, or "" (the author runs the socials). */
+function cleanManagedBy(v: unknown): string {
+  return typeof v === "string" ? v.trim().slice(0, NAME_MAX) : "";
 }
 
 /** One registry entry, or null when its id is not `[a-z0-9-]{1,40}`. */
@@ -109,6 +145,8 @@ export function parseBrand(raw: unknown): Brand | null {
     repos: Array.isArray(r.repos) ? r.repos.filter((p): p is string => typeof p === "string" && p.trim() !== "") : [],
     accounts: parseAccounts(r.accounts),
   };
+  const managedBy = cleanManagedBy(r.managedBy);
+  if (managedBy) brand.managedBy = managedBy;
   const ads = parseAds(r.ads);
   if (ads) brand.ads = ads;
   return brand;
@@ -223,7 +261,8 @@ export function keysFileFor(brandId: string, channel: AccountChannel): string {
   return path.join(shippostDir(), "keys", brandId, `${channel}.json`);
 }
 
-export type AccountStatus = "connected" | "unchecked" | "missing";
+/** "missing" is "no account yet"; "created" is an account that exists with no keys file. */
+export type AccountStatus = "connected" | "unchecked" | "created" | "missing";
 
 export interface CheckRecord {
   ok: boolean;
@@ -241,17 +280,24 @@ function readChecks(): Record<string, CheckRecord> {
   }
 }
 
-/** PURE. "connected" needs a keys file AND a passing check made after the file last changed. */
-export function statusOf(keysMtime: number | null, check: CheckRecord | undefined): AccountStatus {
-  if (keysMtime === null) return "missing";
+/**
+ * PURE. "connected" needs a keys file AND a passing check made after the file last changed. With no
+ * keys file: "created" when the entry says the account exists, else "missing" (no account yet).
+ */
+export function statusOf(keysMtime: number | null, check: CheckRecord | undefined, created = false): AccountStatus {
+  if (keysMtime === null) return created ? "created" : "missing";
   return check?.ok && check.at >= keysMtime ? "connected" : "unchecked";
 }
+
+/** A keys file is there, checked or not. An account marked created with no keys file is not. */
+export const keysPresent = (s: AccountStatus): boolean => s === "connected" || s === "unchecked";
 
 /** Only channels whose poster has a `--check` today. */
 export const CHECKABLE: readonly AccountChannel[] = ["x"];
 
 export interface AccountView extends AccountEntry {
   status: AccountStatus;
+  created: boolean;
   keysFile: string;
   as?: string;
   checkedAt?: number;
@@ -271,11 +317,12 @@ export function accountsView(brand: Brand): Record<AccountChannel, AccountView> 
       /* no keys file */
     }
     const check = checks[`${brand.id}/${ch}`];
-    const status = statusOf(mtime, check);
-    const { keysFile: _stored, ...ids } = brand.accounts[ch] ?? {};
+    const { keysFile: _stored, created, ...ids } = brand.accounts[ch] ?? {};
+    const status = statusOf(mtime, check, created === true);
     out[ch] = {
       ...ids,
       status,
+      created: created === true,
       keysFile,
       ...(status === "connected" && check?.as ? { as: check.as } : {}),
       ...(check ? { checkedAt: check.at } : {}),
@@ -296,7 +343,8 @@ export function recordCheck(brandId: string, channel: AccountChannel, rec: Check
 function writeJsonAtomic(file: string, data: unknown): void {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.${crypto.randomBytes(3).toString("hex")}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n");
+  // Owner-only: the registry holds login emails (not public, even if not secret).
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n", { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
 
@@ -316,7 +364,10 @@ function editableRegistry(): Registry {
 }
 
 function keepCorruptAside(): void {
-  if (fs.existsSync(brandsFile()) && !readRegistry()) fs.copyFileSync(brandsFile(), `${brandsFile()}.corrupt-${Date.now()}`);
+  if (!fs.existsSync(brandsFile()) || readRegistry()) return;
+  const aside = `${brandsFile()}.corrupt-${Date.now()}`;
+  fs.copyFileSync(brandsFile(), aside);
+  fs.chmodSync(aside, 0o600);
 }
 
 export type MutationResult = { ok: true; brand?: Brand } | { ok: false; status: number; error: string };
@@ -343,7 +394,7 @@ export function addBrand(input: { id: unknown; name: unknown; kind: unknown; sit
   return { ok: true, brand };
 }
 
-export function updateBrand(input: { id: unknown; name?: unknown; siteUrl?: unknown; repos?: string[] }): MutationResult {
+export function updateBrand(input: { id: unknown; name?: unknown; siteUrl?: unknown; repos?: string[]; managedBy?: unknown }): MutationResult {
   if (!isBrandId(input.id)) return fail(400, "invalid id");
   let name: string | undefined;
   if (input.name !== undefined) {
@@ -352,16 +403,83 @@ export function updateBrand(input: { id: unknown; name?: unknown; siteUrl?: unkn
     name = n;
   }
   if (input.siteUrl !== undefined && typeof input.siteUrl !== "string") return fail(400, "siteUrl must be a string");
-  if (name === undefined && input.siteUrl === undefined && input.repos === undefined) return fail(400, "nothing to change");
+  if (input.managedBy !== undefined && input.managedBy !== null && typeof input.managedBy !== "string") return fail(400, "managedBy must be a string");
+  if (typeof input.managedBy === "string" && input.managedBy.trim().length > NAME_MAX) return fail(400, `managedBy is at most ${NAME_MAX} characters`);
+  if (name === undefined && input.siteUrl === undefined && input.repos === undefined && input.managedBy === undefined) return fail(400, "nothing to change");
   const reg = editableRegistry();
   const cur = reg.brands.find((b) => b.id === input.id);
   if (!cur) return fail(404, "no such project");
+  // The main project's LinkedIn and X posts (and the scheduled poster) would all be refused.
+  if (typeof input.managedBy === "string" && input.managedBy.trim() && cur.id === reg.default) return fail(409, "the main project is always run by you: managedBy is for another project");
   const next: Brand = {
     ...cur,
     ...(name !== undefined ? { name } : {}),
     ...(typeof input.siteUrl === "string" ? { siteUrl: input.siteUrl.trim() } : {}),
     ...(input.repos !== undefined ? { repos: input.repos } : {}),
   };
+  if (input.managedBy !== undefined) {
+    const m = cleanManagedBy(input.managedBy);
+    if (m) next.managedBy = m;
+    else delete next.managedBy;
+  }
+  keepCorruptAside();
+  writeJsonAtomic(brandsFile(), { ...reg, brands: reg.brands.map((b) => (b.id === cur.id ? next : b)) });
+  return { ok: true, brand: next };
+}
+
+/**
+ * Sets or clears one social's public fields for one project: `""` or null clears a field, `created`
+ * is a boolean (false or null: not created). Every value is checked before anything is written, so
+ * a refused call leaves brands.json as it was. The stored `keysFile` is kept as it is. A field
+ * named like a secret is refused by NAME: its value is never stored, echoed or logged.
+ */
+export function updateAccount(input: { id: unknown; channel: unknown; account: unknown }): MutationResult {
+  if (!isBrandId(input.id)) return fail(400, "invalid id");
+  if (!isAccountChannel(input.channel)) return fail(400, `unknown social: one of ${ACCOUNT_CHANNELS.join(", ")}`);
+  const a = input.account;
+  if (!a || typeof a !== "object" || Array.isArray(a)) return fail(400, "account must be an object of fields");
+  const patch: Record<string, string | boolean | null> = {};
+  for (const [k, v] of Object.entries(a as Record<string, unknown>)) {
+    if (k === "keysFile") return fail(400, "keysFile is not writable: it is always the project's own keys path");
+    if (SECRET_FIELD_RE.test(k)) return fail(400, `"${k.slice(0, 40)}" looks like a secret: the registry never holds one`);
+    if (!(WRITABLE_ACCOUNT_FIELDS as readonly string[]).includes(k)) return fail(400, `unknown account field "${k.slice(0, 40)}"`);
+    if (k === "created") {
+      if (v !== null && typeof v !== "boolean") return fail(400, "created must be true or false");
+      patch.created = v === true;
+      continue;
+    }
+    if (v === null || v === "") {
+      patch[k] = null;
+      continue;
+    }
+    if (typeof v !== "string") return fail(400, `${k} must be a string`);
+    const t = v.trim();
+    if (t.length > ACCOUNT_VALUE_MAX) return fail(400, `${k} is at most ${ACCOUNT_VALUE_MAX} characters`);
+    if (!t) patch[k] = null;
+    else if (k === "url" && !httpUrl(t)) return fail(400, "url must be an http:// or https:// address");
+    else if (k === "loginEmail" && !isLoginEmail(t)) return fail(400, "loginEmail must be an email address");
+    else if (k === "sharedFrom" && (!isBrandId(t) || t === input.id)) return fail(400, "sharedFrom must be the id of another project");
+    else patch[k] = t;
+  }
+  if (Object.keys(patch).length === 0) return fail(400, "nothing to change");
+  const reg = editableRegistry();
+  const cur = reg.brands.find((b) => b.id === input.id);
+  if (!cur) return fail(404, "no such project");
+  if (typeof patch.sharedFrom === "string") {
+    const src = reg.brands.find((b) => b.id === patch.sharedFrom);
+    if (!src) return fail(400, "sharedFrom names no project");
+    if (src.accounts[input.channel]?.sharedFrom) return fail(400, "that project borrows this account too: point at the project that owns it");
+  }
+  const entry: AccountEntry = { ...(cur.accounts[input.channel] ?? {}) };
+  for (const [k, v] of Object.entries(patch)) {
+    const f = k as keyof AccountEntry;
+    if (v === null || v === false) delete entry[f];
+    else (entry as Record<string, string | boolean>)[f] = v;
+  }
+  const accounts = { ...cur.accounts };
+  if (Object.keys(entry).length > 0) accounts[input.channel] = entry;
+  else delete accounts[input.channel];
+  const next: Brand = { ...cur, accounts };
   keepCorruptAside();
   writeJsonAtomic(brandsFile(), { ...reg, brands: reg.brands.map((b) => (b.id === cur.id ? next : b)) });
   return { ok: true, brand: next };

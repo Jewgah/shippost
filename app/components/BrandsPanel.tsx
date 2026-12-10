@@ -1,19 +1,25 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { STATUS_PILL, statusLabel, type AccountStatus } from "./AccountsTable";
 
 // Settings, "Projects and accounts": the projects of ~/.shippost/brands.json (lib/brands.ts) and,
 // per social, whether its keys are there and checked. Key values never reach this page: the API
-// answers with a status, public ids and the keys file's path only.
+// answers with a status, public ids and the keys file's path only. Each social's public fields
+// (profile address, login email, created, ...) are typed here and saved with PATCH /api/brands.
 
-type Status = "connected" | "unchecked" | "missing";
 interface Account {
-  status: Status;
+  status: AccountStatus;
+  created: boolean;
   keysFile: string;
   handle?: string;
   pageId?: string;
   instagramId?: string;
   username?: string;
+  url?: string;
+  loginEmail?: string;
+  sharedFrom?: string;
   as?: string;
   canCheck: boolean;
 }
@@ -24,6 +30,7 @@ interface BrandRow {
   siteUrl: string;
   repos: string[];
   isDefault: boolean;
+  managedBy?: string;
   accounts: Record<string, Account>;
 }
 
@@ -42,9 +49,15 @@ const KINDS = [
 
 function statusLine(a: Account): string {
   if (a.status === "connected") return `connected as ${a.as ?? (a.handle ? `@${a.handle.replace(/^@/, "")}` : "this account")}`;
-  if (a.status === "unchecked") return "keys present, not checked";
-  return "not connected";
+  return statusLabel(a);
 }
+
+/** The social's own id field, beside the handle. */
+const ID_FIELD: Record<string, { key: "pageId" | "instagramId" | "username"; label: string } | undefined> = {
+  facebook: { key: "pageId", label: "Page id" },
+  instagram: { key: "instagramId", label: "Instagram account id" },
+  reddit: { key: "username", label: "Username" },
+};
 
 function connectSteps(social: string, a: Account, isDefault: boolean): string {
   if (social === "x")
@@ -54,11 +67,6 @@ function connectSteps(social: string, a: Account, isDefault: boolean): string {
   return `Posting to ${SOCIALS.find((s) => s.id === social)?.label ?? social} for this project arrives with its poster. Its keys will go in ${a.keysFile}.`;
 }
 
-const pill: Record<Status, string> = {
-  connected: "border-green-500/40 text-green-600 dark:text-green-400",
-  unchecked: "border-amber-500/40 text-amber-600 dark:text-amber-400",
-  missing: "border-border text-muted",
-};
 
 const btn =
   "cursor-pointer rounded-full border border-border px-3 py-1 text-xs font-medium text-fg transition hover:border-accent hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50";
@@ -109,6 +117,13 @@ export default function BrandsPanel({ repos }: { repos: string[] }) {
     return res.ok;
   };
 
+  const setManagedBy = async (b: BrandRow) => {
+    const who = prompt("Who runs this project's socials? Leave empty if you do. A managed project is tracked here, never posted from here.", b.managedBy ?? "");
+    if (who === null || who.trim() === (b.managedBy ?? "")) return;
+    setBusy(`managed-${b.id}`);
+    await after(await send("PATCH", { id: b.id, managedBy: who.trim() }));
+    setBusy("");
+  };
   const rename = async (b: BrandRow) => {
     const name = prompt("New name for this project", b.name);
     if (name === null || name.trim() === b.name) return;
@@ -139,6 +154,12 @@ export default function BrandsPanel({ repos }: { repos: string[] }) {
         </p>
       )}
       {!brands && !error && <p className="text-sm text-muted">Loading the projects...</p>}
+      <p className="text-xs text-muted">
+        <Link href="/accounts" className="cursor-pointer text-accent underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+          All accounts
+        </Link>
+        : every social of every project in one table.
+      </p>
       {brands?.map((b) => (
         <div key={b.id} className="rounded-xl border border-border p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -146,8 +167,13 @@ export default function BrandsPanel({ repos }: { repos: string[] }) {
               <p className="text-sm font-semibold text-fg">
                 {b.name}
                 {b.isDefault && <span className="ml-2 rounded-full border border-border px-2 py-0.5 text-[10px] font-medium text-muted">main</span>}
+                {b.managedBy && (
+                  <span className="ml-2 rounded-full border border-amber-500/40 px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                    managed by {b.managedBy}
+                  </span>
+                )}
               </p>
-              <p className="font-mono text-xs text-muted">
+              <p className="break-all font-mono text-xs text-muted">
                 {b.id} · {b.kind}
                 {b.siteUrl ? ` · ${b.siteUrl}` : ""}
                 {b.kind === "product" ? ` · ${b.repos.length} repo${b.repos.length === 1 ? "" : "s"}` : ""}
@@ -156,6 +182,9 @@ export default function BrandsPanel({ repos }: { repos: string[] }) {
             <div className="flex gap-2">
               <button type="button" className={btn} disabled={busy !== ""} onClick={() => rename(b)}>
                 Rename
+              </button>
+              <button type="button" className={btn} disabled={busy !== ""} onClick={() => setManagedBy(b)}>
+                Managed by
               </button>
               {!b.isDefault && (
                 <button type="button" className={btn} disabled={busy !== ""} onClick={() => remove(b)}>
@@ -174,15 +203,18 @@ export default function BrandsPanel({ repos }: { repos: string[] }) {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-sm">
                       <span className="w-20 font-medium text-fg">{s.label}</span>
-                      <span className={`rounded-full border px-2 py-0.5 text-xs ${pill[a.status]}`}>{statusLine(a)}</span>
+                      <span className={`rounded-full border px-2 py-0.5 text-xs ${STATUS_PILL[a.status]}`}>
+                        {a.sharedFrom ? `personal account of ${brands.find((o) => o.id === a.sharedFrom)?.name ?? a.sharedFrom}` : statusLine(a)}
+                      </span>
                     </div>
                     {a.canCheck && (
-                      <button type="button" className={btn} disabled={busy !== "" || a.status === "missing"} onClick={() => check(b, s.id)}>
+                      <button type="button" className={btn} disabled={busy !== "" || a.status === "missing" || a.status === "created"} onClick={() => check(b, s.id)}>
                         {busy === `check-${key}` ? "Checking..." : "Check"}
                       </button>
                     )}
                   </div>
                   {note[key] && <p className="mt-1 text-xs text-muted">{note[key]}</p>}
+                  <AccountForm brand={b} social={s.id} account={a} others={brands.filter((o) => o.id !== b.id)} onSaved={after} />
                   {a.status !== "connected" && (
                     <details className="mt-1 text-xs text-muted">
                       <summary className="cursor-pointer select-none hover:text-fg">How to connect</summary>
@@ -197,6 +229,89 @@ export default function BrandsPanel({ repos }: { repos: string[] }) {
       ))}
       <AddBrand repos={repos} onAdded={after} />
     </div>
+  );
+}
+
+/** One social's public fields for one project. Empty clears a field. Never a password or a key. */
+export function AccountForm({
+  brand,
+  social,
+  account,
+  others,
+  onSaved,
+}: {
+  brand: { id: string };
+  social: string;
+  account: Account;
+  others: { id: string; name: string }[];
+  onSaved: (r: { ok: boolean; error?: string }) => Promise<boolean>;
+}) {
+  const idField = ID_FIELD[social];
+  const initial = () => ({
+    created: account.created,
+    handle: account.handle ?? "",
+    idValue: idField ? (account[idField.key] ?? "") : "",
+    url: account.url ?? "",
+    loginEmail: account.loginEmail ?? "",
+    sharedFrom: account.sharedFrom ?? "",
+  });
+  const [f, setF] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  const fid = `acc-${brand.id}-${social}`;
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    const fields: Record<string, unknown> = { created: f.created, handle: f.handle, url: f.url, loginEmail: f.loginEmail, sharedFrom: f.sharedFrom };
+    if (idField) fields[idField.key] = f.idValue;
+    await onSaved(await send("PATCH", { id: brand.id, channel: social, account: fields }));
+    setSaving(false);
+  };
+
+  return (
+    <details className="mt-1 text-xs text-muted">
+      <summary className="cursor-pointer select-none hover:text-fg">Account details</summary>
+      <form onSubmit={submit} className="mt-2 grid gap-3 sm:grid-cols-2">
+        <label className="flex cursor-pointer items-center gap-2 sm:col-span-2">
+          <input type="checkbox" className="h-4 w-4 cursor-pointer" checked={f.created} onChange={(e) => setF({ ...f, created: e.target.checked })} />
+          <span>The account exists on this social (keys connected or not)</span>
+        </label>
+        <label htmlFor={`${fid}-handle`} className="space-y-1">
+          <span>Handle</span>
+          <input id={`${fid}-handle`} className={input} value={f.handle} onChange={(e) => setF({ ...f, handle: e.target.value })} maxLength={200} />
+        </label>
+        {idField && (
+          <label htmlFor={`${fid}-id`} className="space-y-1">
+            <span>{idField.label}</span>
+            <input id={`${fid}-id`} className={`${input} font-mono`} value={f.idValue} onChange={(e) => setF({ ...f, idValue: e.target.value })} maxLength={200} />
+          </label>
+        )}
+        <label htmlFor={`${fid}-url`} className="space-y-1">
+          <span>Profile address</span>
+          <input id={`${fid}-url`} className={input} type="url" placeholder="https://" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} maxLength={200} />
+        </label>
+        <label htmlFor={`${fid}-email`} className="space-y-1">
+          <span>Login email (stays on this machine)</span>
+          <input id={`${fid}-email`} className={input} type="email" autoComplete="off" value={f.loginEmail} onChange={(e) => setF({ ...f, loginEmail: e.target.value })} maxLength={200} />
+        </label>
+        <label htmlFor={`${fid}-shared`} className="space-y-1 sm:col-span-2">
+          <span>Uses the account of another project (for example your personal Reddit)</span>
+          <select id={`${fid}-shared`} className={`${input} cursor-pointer`} value={f.sharedFrom} onChange={(e) => setF({ ...f, sharedFrom: e.target.value })}>
+            <option value="">No, its own account</option>
+            {others.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="sm:col-span-2">
+          <button type="submit" className={btn} disabled={saving}>
+            {saving ? "Saving..." : "Save account"}
+          </button>
+        </div>
+      </form>
+    </details>
   );
 }
 
@@ -253,7 +368,7 @@ function AddBrand({ repos, onAdded }: { repos: string[]; onAdded: (r: { ok: bool
           <legend>Its repos (from your postable list)</legend>
           {repos.length === 0 && <p>No postable repo yet: add one from the generate panel first.</p>}
           {repos.map((r) => (
-            <label key={r} className="flex cursor-pointer items-center gap-2 font-mono">
+            <label key={r} className="flex cursor-pointer items-center gap-2 break-all font-mono">
               <input
                 type="checkbox"
                 className="cursor-pointer"

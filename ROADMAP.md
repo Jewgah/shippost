@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(accounts): every social account of every project in one table, editable in Settings (2026-12-11)
+
+**Problem:** The accounts of each project were kept by hand in `brands.json`: the registry dropped anything but five fields on the next write, no screen could set them, an account that existed without keys read "missing", and nothing stopped a post being queued for a project whose socials someone else runs.
+
+**Solution:** An account entry keeps `url` (http(s) only, no user:password), `loginEmail` (must hold an `@`), `created` (a boolean) and `sharedFrom` (another project's id, for a borrowed account such as one personal Reddit). `PATCH /api/brands {id, channel, account}` sets or clears them: an unknown project is 404, an unknown social 400, `keysFile` and any field named like a secret are refused by name, and every refused call leaves the file untouched. The status tells "no account yet" (`missing`), "created, not connected" (`created`, new) and "connected" apart; `unchecked` is unchanged. The registry is written owner-only (600), and a GET from another site gets the list without login emails. Settings gains an **Account details** form per social and a **Managed by** button; the new **All accounts** page (`/accounts`) shows one row group per project. The Settings projects card no longer runs wider than a phone screen (long repo paths now wrap). A project with `managedBy` is refused by every queue POST (`/api/queue`, `/api/x-queue`, `/api/linkedin`) with a 409 naming who runs it; removing a queued item still works. The future "boost" action (SP-ADS) must call the same guard, `refuseManaged` in `app/lib/guard.ts`.
+
+**Files changed:** `app/lib/{brands,guard}.ts`, `app/app/api/{brands,queue,x-queue,linkedin}/route.ts`, `app/app/{accounts,settings}/page.tsx`, `app/components/{AccountsTable,BrandsPanel,ChannelHome}.tsx`, `app/test/accounts.test.ts`, `README.md`, `ROADMAP.md`
+
 ## feat(board): two buttons instead of the list dropdown (2026-12-10)
 
 **Problem:** Switching between the generated posts and the viral ideas took a dropdown, one click more than needed and with the other list hidden.

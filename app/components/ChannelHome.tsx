@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getStatus, listDrafts } from "@/lib/drafts";
 import { pickData } from "@/lib/voice";
-import { accountsView, defaultBrand, getBrand } from "@/lib/brands";
+import { accountsView, keysPresent, defaultBrand, getBrand } from "@/lib/brands";
 import { currentBrandArg, currentBrandId } from "@/lib/currentBrand";
 import type { QueueOnlyChannel } from "@/lib/channelMeta";
 import DraftList from "./DraftList";
@@ -21,7 +21,7 @@ export default async function ChannelHome({ channel }: { channel: QueueOnlyChann
 
   const brand = await currentBrandArg();
   const project = getBrand(await currentBrandId()) ?? defaultBrand();
-  const hasKeys = accountsView(project)[channel].status !== "missing";
+  const hasKeys = keysPresent(accountsView(project)[channel].status);
   const { pickedByDraftId, cadence } = pickData(channel, brand);
   const drafts = listDrafts(pickedByDraftId, channel, brand);
   return (

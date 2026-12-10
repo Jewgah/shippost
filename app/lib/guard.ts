@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { brandArg } from "./brands";
+import { brandArg, brandFromRequest, getBrand } from "./brands";
 
 /**
  * Blocks drive-by cross-site requests (CSRF) to mutating routes.
@@ -27,4 +27,17 @@ export function blockCrossSite(req: Request): NextResponse | null {
 export function refuseOtherProject(req: Request): NextResponse | null {
   if (!brandArg(req)) return null;
   return NextResponse.json({ error: "not available for this project yet: switch the Project picker to the main project" }, { status: 409 });
+}
+
+/**
+ * The selected project's socials are run by someone else (`managedBy` in brands.json): it is
+ * tracked here, never posted from here. Every queue action answers 409 naming who manages it. Null to proceed.
+ */
+export function refuseManaged(req: Request): NextResponse | null {
+  const brand = getBrand(brandFromRequest(req));
+  if (!brand?.managedBy) return null;
+  return NextResponse.json(
+    { error: `${brand.name}'s socials are managed by ${brand.managedBy}: this project is tracked here, never posted from here` },
+    { status: 409 }
+  );
 }

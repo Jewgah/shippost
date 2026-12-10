@@ -14,6 +14,7 @@ import {
   listBrands,
   recordCheck,
   removeBrand,
+  updateAccount,
   updateBrand,
   type MutationResult,
 } from "@/lib/brands";
@@ -29,9 +30,11 @@ export const dynamic = "force-dynamic";
 //    It only reads: it never creates brands.json and never starts a process.
 //  - POST {id, name, kind, siteUrl?, repos?} adds a project; POST {action: "check", id, channel}
 //    runs that social's poster with --check against the project's keys file and records the result;
-//  - PATCH {id, name?, siteUrl?, repos?} renames or edits; DELETE ?id= removes (not the main one,
-//    and not while it has posts queued). Its drafts and keys stay on disk.
+//  - PATCH {id, name?, siteUrl?, repos?, managedBy?} renames or edits; PATCH {id, channel, account}
+//    sets or clears one social's public fields (lib/brands.ts updateAccount, never keysFile);
+//    DELETE ?id= removes (not the main one, and not while it has posts queued). Its drafts and keys stay on disk.
 // Key values never appear in a response: posters print a handle, the registry holds public ids only.
+// The login email is not public: a GET from another site gets the list without it.
 
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 const answer = (r: MutationResult) => (r.ok ? NextResponse.json({ ok: true, ...(r.brand ? { brand: r.brand } : {}) }) : bad(r.error, r.status));
@@ -44,10 +47,19 @@ function cleanRepos(v: unknown): string[] | undefined | null {
   return [...new Set((v as string[]).map((p) => path.resolve(p)).filter((p) => allowed.has(p)))];
 }
 
+/** A brand's account lines with every login email taken out. */
+function withoutLoginEmails(accounts: ReturnType<typeof accountsView>) {
+  return Object.fromEntries(Object.entries(accounts).map(([ch, { loginEmail: _hidden, ...rest }]) => [ch, rest]));
+}
+
 export async function GET(req: Request) {
   const def = defaultBrandId();
+  const crossSite = blockCrossSite(req) !== null;
   return NextResponse.json({
-    brands: listBrands().map((b) => ({ ...b, isDefault: b.id === def, accounts: accountsView(b) })),
+    brands: listBrands().map((b) => {
+      const view = accountsView(b);
+      return { ...b, isDefault: b.id === def, accounts: crossSite ? withoutLoginEmails(view) : view };
+    }),
     selected: brandFromRequest(req),
   });
 }
@@ -78,9 +90,13 @@ export async function PATCH(req: Request) {
   if (blocked) return blocked;
   const b = await body(req);
   if (!b) return bad("invalid JSON body");
+  if (b.channel !== undefined || b.account !== undefined) {
+    if (["name", "siteUrl", "repos", "managedBy"].some((k) => b[k] !== undefined)) return bad("change a project or one of its accounts, not both at once");
+    return answer(updateAccount({ id: b.id, channel: b.channel, account: b.account }));
+  }
   const repos = cleanRepos(b.repos);
   if (repos === null) return bad("repos must be a list of paths");
-  return answer(updateBrand({ id: b.id, name: b.name, siteUrl: b.siteUrl, repos }));
+  return answer(updateBrand({ id: b.id, name: b.name, siteUrl: b.siteUrl, repos, managedBy: b.managedBy }));
 }
 
 export async function DELETE(req: Request) {
