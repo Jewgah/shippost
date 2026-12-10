@@ -24,6 +24,9 @@ case "${1:-}" in --force|-f) FORCE=1 ;; esac
 CHANNEL="${SHIPPOST_CHANNEL:-linkedin}"
 BOOST_DIR="$CFG_OUTPUT_DIR"
 [ "$CHANNEL" = "x" ] && BOOST_DIR="$CFG_OUTPUT_DIR/x"
+# SHIPPOST_BRAND_DIR: a project other than the main one (app/lib/brands.ts) owns this run's folder,
+# <draftsDir>/brands/<id>/<channel>/. Unset = the main project, as ever.
+[ -n "${SHIPPOST_BRAND_DIR:-}" ] && BOOST_DIR="$SHIPPOST_BRAND_DIR"
 LAST_RUN="$BOOST_DIR/.last_run"
 LOG="$BOOST_DIR/.run.log"
 MIN_GAP=$(( CFG_MIN_GAP_HOURS * 3600 ))
@@ -87,6 +90,14 @@ PROMPT="Run the shippost post pipeline now. Read and follow $SKILL_MD exactly, s
 # SHIPPOST_PROJECT additionally scopes the harvest (see harvest.sh).
 FOCUS=""
 [ -n "${SHIPPOST_PROJECT:-}" ]  && FOCUS="$FOCUS Scope this run to the project '${SHIPPOST_PROJECT}' only — base every option on that project's recent work."
+if [ -n "${SHIPPOST_BRAND_NAME:-}" ]; then
+  _site="${SHIPPOST_BRAND_SITE:+ (site: ${SHIPPOST_BRAND_SITE})}"
+  case "${SHIPPOST_BRAND_KIND:-portfolio}" in
+    product)  FOCUS="$FOCUS Write for the project '${SHIPPOST_BRAND_NAME}'${_site}, a single product: every option is about this product only, from its own repos." ;;
+    personal) FOCUS="$FOCUS Write for the project '${SHIPPOST_BRAND_NAME}'${_site}, a personal account: first-person posts by the author." ;;
+    *)        FOCUS="$FOCUS Write for the project '${SHIPPOST_BRAND_NAME}'${_site}, a portfolio: what was built across all the postable repos." ;;
+  esac
+fi
 [ -n "${SHIPPOST_CATEGORY:-}" ] && FOCUS="$FOCUS Bias the 5 options toward the '${SHIPPOST_CATEGORY}' pillar."
 [ -n "${SHIPPOST_FOCUS:-}" ]    && FOCUS="$FOCUS Direction from the user — honor it above generic editorial choices: \"${SHIPPOST_FOCUS}\"."
 if [ -n "$FOCUS" ]; then
@@ -280,7 +291,8 @@ if [ "$rc" -eq 0 ] && [ -f "$draft" ]; then
   date +%s > "$LAST_RUN"
   write_result true "$rc"
   echo "$(date '+%F %T') SUCCESS: $draft" >> "$LOG"
-  merge_into_board
+  # The board is the main project's: another project's drafts stay a plain list (app/page.tsx).
+  if [ -z "${SHIPPOST_BRAND_DIR:-}" ]; then merge_into_board; fi
   msg="$(success_message)"
   echo "$(date '+%F %T') notify: $msg" >> "$LOG"
   notify "$msg" "Glass"

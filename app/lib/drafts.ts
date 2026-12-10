@@ -22,8 +22,8 @@ export interface DraftSummary {
 
 // `picked` can be passed in by a caller that already read the picks log (e.g. the home page,
 // which also needs cadence from the same read) — otherwise we read it ourselves.
-export function listDrafts(picked?: Record<string, number[]>, channel: Channel = "linkedin"): DraftSummary[] {
-  const dir = channelDir(channel);
+export function listDrafts(picked?: Record<string, number[]>, channel: Channel = "linkedin", brandId?: string): DraftSummary[] {
+  const dir = channelDir(channel, brandId);
   if (!fs.existsSync(dir)) return [];
   const files = fs
     .readdirSync(dir)
@@ -31,7 +31,7 @@ export function listDrafts(picked?: Record<string, number[]>, channel: Channel =
     .sort()
     .reverse();
 
-  const pickedMap = picked ?? pickedOptionsByDraftId(channel);
+  const pickedMap = picked ?? pickedOptionsByDraftId(channel, brandId);
 
   return files
     .map((f): DraftSummary | null => {
@@ -63,12 +63,12 @@ export function listDrafts(picked?: Record<string, number[]>, channel: Channel =
     .filter((d): d is DraftSummary => d !== null);
 }
 
-export function readDraft(date: string, channel: Channel = "linkedin"): Draft | null {
+export function readDraft(date: string, channel: Channel = "linkedin", brandId?: string): Draft | null {
   if (!isDraftId(date)) return null; // guard against path traversal
-  const file = path.join(channelDir(channel), `${date}.md`);
+  const file = path.join(channelDir(channel, brandId), `${date}.md`);
   if (!fs.existsSync(file)) {
     // An old batch moved to archive/ (scripts/archive-drafts.mjs) stays readable, e.g. from a posted queue item's link. Read-only: never normalized or edited there.
-    const archived = path.join(channelDir(channel), "archive", `${date}.md`);
+    const archived = path.join(channelDir(channel, brandId), "archive", `${date}.md`);
     return channel === "linkedin" && fs.existsSync(archived) ? parseDraft(fs.readFileSync(archived, "utf8")) : null;
   }
   // Freeze slipped generic headers into explicit `Option N` BEFORE the user can pick/reject/
@@ -95,9 +95,9 @@ export function readDraft(date: string, channel: Channel = "linkedin"): Draft | 
  * cleared a card. Returns true if a file was removed, false if it was already gone or the id is
  * malformed (the same path-traversal guard readDraft uses).
  */
-export function deleteDraft(date: string, channel: Channel = "linkedin"): boolean {
+export function deleteDraft(date: string, channel: Channel = "linkedin", brandId?: string): boolean {
   if (!isDraftId(date)) return false;
-  const file = path.join(channelDir(channel), `${date}.md`);
+  const file = path.join(channelDir(channel, brandId), `${date}.md`);
   if (!fs.existsSync(file)) return false;
   fs.rmSync(file);
   return true;
@@ -110,9 +110,9 @@ export function deleteDraft(date: string, channel: Channel = "linkedin"): boolea
  * deleted instead of leaving an empty husk. Returns the option count left and whether the package
  * itself was deleted, or null if the draft/option wasn't found.
  */
-export function deleteOption(date: string, option: number, channel: Channel = "linkedin"): { remaining: number; draftDeleted: boolean } | null {
+export function deleteOption(date: string, option: number, channel: Channel = "linkedin", brandId?: string): { remaining: number; draftDeleted: boolean } | null {
   if (!isDraftId(date)) return null;
-  const file = path.join(channelDir(channel), `${date}.md`);
+  const file = path.join(channelDir(channel, brandId), `${date}.md`);
   if (!fs.existsSync(file)) return null;
   const { md, remaining, removed } = removeOptionFromMarkdown(fs.readFileSync(file, "utf8"), option);
   if (!removed) return null;

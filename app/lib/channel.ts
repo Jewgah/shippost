@@ -1,5 +1,6 @@
 import path from "node:path";
 import { loadConfig } from "./config";
+import { isBrandId, isDefaultBrand } from "./brands";
 
 /** A posting channel. LinkedIn is the original, flat layout; X lives in an `x/` subfolder. */
 export type Channel = "linkedin" | "x";
@@ -27,10 +28,16 @@ export interface ChannelPaths {
   result: string;
 }
 
-/** Every file a channel owns. The generation lock `.generating` stays in the root, shared. */
-export function channelPaths(channel: Channel = "linkedin"): ChannelPaths {
+/**
+ * Every file a channel owns, for one brand (lib/brands.ts). No brand, or the default brand: today's
+ * layout (LinkedIn in the drafts root, X in `x/`). Any other brand: `<draftsDir>/brands/<id>/<channel>/`,
+ * picks, rejects, corpus and result inside it. An id that is not `[a-z0-9-]{1,40}` throws: it is never
+ * a folder name. The generation lock `.generating` stays in the root, shared.
+ */
+export function channelPaths(channel: Channel = "linkedin", brandId?: string): ChannelPaths {
   const { resolved } = loadConfig();
-  if (channel === "linkedin") {
+  if (brandId !== undefined && brandId !== "" && !isBrandId(brandId)) throw new Error("invalid brand id");
+  if (isDefaultBrand(brandId) && channel === "linkedin") {
     return {
       dir: resolved.draftsDir,
       picks: resolved.picksLogPath,
@@ -39,7 +46,7 @@ export function channelPaths(channel: Channel = "linkedin"): ChannelPaths {
       result: path.join(resolved.draftsDir, ".last_generate.json"),
     };
   }
-  const dir = path.join(resolved.draftsDir, "x");
+  const dir = isDefaultBrand(brandId) ? path.join(resolved.draftsDir, "x") : path.join(resolved.draftsDir, "brands", brandId as string, channel);
   return {
     dir,
     picks: path.join(dir, path.basename(resolved.picksLogPath)),
@@ -49,6 +56,6 @@ export function channelPaths(channel: Channel = "linkedin"): ChannelPaths {
   };
 }
 
-export function channelDir(channel: Channel = "linkedin"): string {
-  return channelPaths(channel).dir;
+export function channelDir(channel: Channel = "linkedin", brandId?: string): string {
+  return channelPaths(channel, brandId).dir;
 }

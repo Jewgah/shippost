@@ -149,14 +149,14 @@ describe("POST /api/x-queue actions, GET", () => {
     writeX("g1");
     fs.mkdirSync(path.join(tmp, "x", ".visuals"), { recursive: true });
     fs.writeFileSync(path.join(tmp, "x", ".visuals", "g1-v1.png"), "png");
-    let j = await (await GET()).json();
+    let j = await (await GET(new Request("http://localhost/api/x-queue"))).json();
     expect(j.hasKeys).toBe(false);
     expect(j.items.map((i: { id: string }) => i.id)).toEqual(["g1"]);
     expect(j.items[0].images).toEqual([1]);
 
     fs.mkdirSync(path.join(tmp, "home", ".shippost"), { recursive: true });
     fs.writeFileSync(path.join(tmp, "home", ".shippost", "x-keys.json"), JSON.stringify({ apiKey: "k", apiSecret: "SECRET-ONE", accessToken: "t", accessSecret: "SECRET-TWO" }));
-    const raw = await (await GET()).text();
+    const raw = await (await GET(new Request("http://localhost/api/x-queue"))).text();
     j = JSON.parse(raw);
     expect(j.hasKeys).toBe(true);
     expect(raw).not.toContain("SECRET-ONE");
@@ -164,14 +164,14 @@ describe("POST /api/x-queue actions, GET", () => {
 
     // A file missing one key is not ready: Post stays disabled instead of failing silently.
     fs.writeFileSync(path.join(tmp, "home", ".shippost", "x-keys.json"), JSON.stringify({ apiKey: "k", apiSecret: "s", accessToken: "t" }));
-    expect((await (await GET()).json()).hasKeys).toBe(false);
+    expect((await (await GET(new Request("http://localhost/api/x-queue"))).json()).hasKeys).toBe(false);
   });
 
   it("GET settles a posting item with no live run as failed, keeping its ids; a posted one is left alone", async () => {
     const { GET } = await import("@/app/api/x-queue/route");
     writeX("p1", { status: "posting", xIds: ["1"] });
     writeX("p2", { status: "posted", xIds: ["2"], picked: true });
-    await GET();
+    await GET(new Request("http://localhost/api/x-queue"));
     const read = (id: string) => JSON.parse(fs.readFileSync(path.join(xQueue, `${id}.json`), "utf8"));
     expect(read("p1")).toMatchObject({ status: "failed", xIds: ["1"] });
     expect(read("p2")).toMatchObject({ status: "posted", xIds: ["2"] });
@@ -188,7 +188,7 @@ describe("POST /api/x-queue actions, GET", () => {
     );
     // An X item that strayed into the LinkedIn folder is not LinkedIn's either.
     fs.writeFileSync(path.join(tmp, ".linkedin", "stray.json"), JSON.stringify({ ...readX("onlyx"), id: "stray" }));
-    const xs = (await (await x.GET()).json()).items.map((i: { id: string }) => i.id);
+    const xs = (await (await x.GET(new Request("http://localhost/api/x-queue"))).json()).items.map((i: { id: string }) => i.id);
     const lis = (await (await li.GET(new Request("http://localhost/api/linkedin"))).json()).items.map((i: { id: string }) => i.id);
     expect(xs).toEqual(["onlyx"]);
     expect(lis).toEqual(["onlyli"]);
@@ -203,7 +203,7 @@ describe("an X item written without its channel field", () => {
       path.join(xQueue, "bare.json"),
       JSON.stringify({ id: "bare", draft: DRAFT, option: 1, topic: "t", mode: "personal", text: "p", repost: "", status: "queued", createdAt: "2026-11-02T12:00:00.000Z" })
     );
-    expect((await (await GET()).json()).items.map((i: { id: string }) => i.id)).toEqual(["bare"]);
+    expect((await (await GET(new Request("http://localhost/api/x-queue"))).json()).items.map((i: { id: string }) => i.id)).toEqual(["bare"]);
     expect((await POST(req({ action: "trigger", id: "bare", image: null }))).status).toBe(200);
     expect(JSON.parse(fs.readFileSync(path.join(xQueue, "bare.json"), "utf8"))).toMatchObject({ channel: "x", asset: null });
     expect(fs.existsSync(path.join(tmp, ".linkedin", "bare.json"))).toBe(false);

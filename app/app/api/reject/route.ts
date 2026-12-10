@@ -3,6 +3,7 @@ import { recordReject } from "@/lib/voice";
 import { blockCrossSite } from "@/lib/guard";
 import { isDraftId } from "@/lib/draftId";
 import { resolveChannel } from "@/lib/channel";
+import { brandArg } from "@/lib/brands";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,6 +24,7 @@ export async function POST(req: Request) {
       pillar: b.pillar ?? "",
       topic: b.topic ?? "",
       channel,
+      brand: brandArg(req),
     });
     return NextResponse.json({ ok: true });
   } catch (e) {

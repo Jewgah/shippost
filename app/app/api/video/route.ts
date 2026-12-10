@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { blockCrossSite } from "@/lib/guard";
+import { blockCrossSite, refuseOtherProject } from "@/lib/guard";
 import { isDraftId } from "@/lib/draftId";
 import { parseDraft } from "@/lib/draftParser";
 import { chatSystemPrompt, cleanChatReply, extractBrief } from "@/lib/videoJob";
@@ -66,7 +66,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const blocked = blockCrossSite(req);
+  const blocked = blockCrossSite(req) ?? refuseOtherProject(req);
   if (blocked) return blocked;
   let body: Record<string, unknown> = {};
   try {

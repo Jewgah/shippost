@@ -9,13 +9,14 @@ import { cleanField } from "@/lib/steering";
 import { readSettings } from "@/lib/settings";
 import { channelPaths, resolveChannel, type Channel } from "@/lib/channel";
 import { acquireRunLock, releaseRunLock, STALE_MS } from "@/lib/runLock";
+import { brandArg, brandEnv, getBrand } from "@/lib/brands";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function paths(channel: Channel = "linkedin") {
+function paths(channel: Channel = "linkedin", brand?: string) {
   const { resolved } = loadConfig();
-  const cp = channelPaths(channel);
+  const cp = channelPaths(channel, brand);
   return {
     draftsDir: cp.dir,
     repoRoot: resolved.repoRoot,
@@ -44,7 +45,7 @@ function readRunning(lock: string): { running: boolean; startedAt: number | null
 export async function GET(req: Request) {
   const channel = resolveChannel(new URL(req.url).searchParams.get("channel"));
   if (!channel) return NextResponse.json({ error: "unknown channel" }, { status: 400 });
-  const { lock, result } = paths(channel);
+  const { lock, result } = paths(channel, brandArg(req));
   const { running, startedAt } = readRunning(lock);
   let lastResult: unknown = null;
   if (fs.existsSync(result)) {
@@ -75,7 +76,9 @@ export async function POST(req: Request) {
   let category = cleanField(body.category, 100);
   if (category && !(category in PILLAR_LABELS)) category = undefined; // ignore unknown pillars
 
-  const { draftsDir, repoRoot, lock, result } = paths(channel);
+  const brandId = brandArg(req);
+  const brand = brandId ? getBrand(brandId) : null;
+  const { draftsDir, repoRoot, lock, result } = paths(channel, brand ? brandId : undefined);
   fs.mkdirSync(draftsDir, { recursive: true });
 
   const token = acquireRunLock(lock);
@@ -94,6 +97,7 @@ export async function POST(req: Request) {
       ...(direction ? { SHIPPOST_FOCUS: direction } : {}),
       ...(project ? { SHIPPOST_PROJECT: project } : {}),
       ...(category ? { SHIPPOST_CATEGORY: category } : {}),
+      ...brandEnv(brand, draftsDir),
     },
     stdio: "ignore",
   });

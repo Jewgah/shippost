@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
+import { brandArg } from "@/lib/brands";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { loadConfig } from "@/lib/config";
-import { blockCrossSite } from "@/lib/guard";
+import { blockCrossSite, refuseOtherProject } from "@/lib/guard";
 import { isDraftId } from "@/lib/draftId";
 import { parseDraft } from "@/lib/draftParser";
 import { defaultComment, defaultPageComment } from "@/lib/firstComment";
@@ -87,9 +88,24 @@ function settleDeadRuns(items: QueueItem[]): void {
   }
 }
 
+// Another project (lib/brands.ts) lists its own queue; posting for it arrives with its poster.
+function brandQueue(brand: string, q: URLSearchParams) {
+  const date = q.get("date");
+  const option = Number(q.get("option"));
+  const items = listQueue("linkedin", brand).filter((i) => q.get("date") === null || (i.draft === date && i.option === option));
+  return NextResponse.json({
+    items: items.map((i) => ({ ...i, position: null, images: [], cards: { post: false, repost: false }, render: null })),
+    nextId: null,
+    rendering: false,
+    hasCompanyPage: false,
+  });
+}
+
 export async function POST(req: Request) {
   const blocked = blockCrossSite(req);
   if (blocked) return blocked;
+  const other = refuseOtherProject(req);
+  if (other) return other;
 
   let b: Record<string, unknown> = {};
   try {
@@ -407,6 +423,8 @@ async function trigger(b: Record<string, unknown>) {
  */
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
+  const brand = brandArg(req);
+  if (brand) return brandQueue(brand, q);
   const date = q.get("date");
   const optionParam = q.get("option");
 
@@ -456,6 +474,8 @@ export async function GET(req: Request) {
 export async function DELETE(req: Request) {
   const blocked = blockCrossSite(req);
   if (blocked) return blocked;
+  const other = refuseOtherProject(req);
+  if (other) return other;
   const id = new URL(req.url).searchParams.get("id") ?? "";
   if (!isQueueId(id)) return bad("invalid id");
   const item = readItem(id);

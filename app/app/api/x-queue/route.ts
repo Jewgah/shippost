@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
+import { brandArg, keysFileFor } from "@/lib/brands";
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { loadConfig } from "@/lib/config";
-import { blockCrossSite } from "@/lib/guard";
+import { blockCrossSite, refuseOtherProject } from "@/lib/guard";
 import { isDraftId } from "@/lib/draftId";
 import { parseDraft } from "@/lib/draftParser";
 import { recordPick } from "@/lib/voice";
@@ -84,6 +85,8 @@ function settleDeadRuns(items: QueueItem[]): void {
 export async function POST(req: Request) {
   const blocked = blockCrossSite(req);
   if (blocked) return blocked;
+  const other = refuseOtherProject(req);
+  if (other) return other;
 
   let b: Record<string, unknown> = {};
   try {
@@ -224,7 +227,14 @@ function check(): Promise<NextResponse> {
 }
 
 /** The X items, oldest first, with their candidates and render progress. Posted items are recorded as X picks once. */
-export async function GET() {
+export async function GET(req: Request) {
+  // Another project (lib/brands.ts): its own queue, read only, and whether its keys file exists.
+  const brand = brandArg(req);
+  if (brand)
+    return NextResponse.json({
+      items: listQueue(CH, brand).map((i) => ({ ...i, images: [], render: null })),
+      hasKeys: fs.existsSync(keysFileFor(brand, "x")),
+    });
   const items = listQueue(CH);
   settleDeadRuns(items);
   for (const item of items) {
@@ -243,6 +253,8 @@ export async function GET() {
 export async function DELETE(req: Request) {
   const blocked = blockCrossSite(req);
   if (blocked) return blocked;
+  const other = refuseOtherProject(req);
+  if (other) return other;
   const id = new URL(req.url).searchParams.get("id") ?? "";
   if (!isQueueId(id)) return bad("invalid id");
   const item = readItem(id, CH);

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { blockCrossSite } from "@/lib/guard";
+import { blockCrossSite, refuseOtherProject } from "@/lib/guard";
 import { addIdeaToBoard, MAX_IMAGE_BYTES, saveFeedImage, viralIdeas, type Idea } from "@/lib/ideas";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +9,7 @@ const bad = (error: string, status = 400) => NextResponse.json({ error }, { stat
 
 // POST multipart {note, images[]}: three viral-recipe ideas. POST json {action:"add", idea}: onto the board.
 export async function POST(req: Request) {
-  const blocked = blockCrossSite(req);
+  const blocked = blockCrossSite(req) ?? refuseOtherProject(req);
   if (blocked) return blocked;
   try {
     if ((req.headers.get("content-type") ?? "").includes("application/json")) {

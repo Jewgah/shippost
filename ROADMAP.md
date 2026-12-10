@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(brands): projects, each with its own drafts and social accounts, picked in the top bar (2026-12-10)
+
+**Problem:** shippost drafted for one brand only (`config.brand`). Posting for a product, a portfolio and a personal account meant one install each, and nothing said which social accounts were set up.
+
+**Solution:** An optional registry, `~/.shippost/brands.json`, lists projects (`brand` in code: "project" already means a mined repo). With no registry there is one project from `config.brand` and nothing moves. `channelPaths(channel, brandId)` is the single place that knows the layout: the main project keeps the drafts root and `x/`, any other lives in `<draftsDir>/brands/<id>/<channel>/` with its own picks, rejects, corpus and queue. `/api/brands` lists, adds, renames and removes projects (ids validated, never slugified; a project with queued posts stays) and reports each social as connected, keys present or not connected, never a key value. Settings gains "Projects and accounts" with connect steps and a Check button that runs the X poster's `--check` on that project's keys file. A "Project" picker in the top bar (shown with two or more) sets a cookie read by every page and route: the boards, draft pages and queues show that project only, stats and replies say they belong to the main project, and routes that only know the main project's files (posting, render, media, ideas, video) answer 409 instead of acting on the wrong project. The generator gets the project's folder, name, kind, site and repos: a product project is mined from its own repos only, with its own recent drafts and rejects.
+
+**Files changed:** `app/lib/brands.ts`, `app/lib/currentBrand.ts`, `app/lib/accountCheck.ts`, `app/lib/channel.ts`, `app/lib/linkedinQueue.ts`, `app/lib/drafts.ts`, `app/lib/voice.ts`, `app/lib/guard.ts`, `app/lib/projects.ts`, `app/app/api/brands/route.ts`, `app/app/api/{generate,pick,reject,edit,drafts,drafts/[date],linkedin,x-queue,render,idea,video,media-about}/route.ts`, `app/app/{layout,page}.tsx`, `app/app/{x,draft/[date],x/draft/[date],stats,replies,settings}/page.tsx`, `app/components/{TopBar,BrandsPanel}.tsx`, `app/scripts/x-post.mjs`, `engine/generate.sh`, `engine/harvest.sh`, `README.md`, `app/test/brands.test.ts`, `app/test/engine.test.ts`, `app/test/xQueueRoute.test.ts`
+
 ## fix(notify): a notification click brings the open shippost tab forward even when several Chromes run (2026-12-10)
 
 **Problem:** Clicking a shippost notification still opened a new Chrome window. The click script asked "Google Chrome" by name; with a second Chrome running (a test browser, or one started with its own `--user-data-dir`) the wrong one answered, had no shippost tab, and the script fell back to a new window.

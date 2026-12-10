@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import fs from "node:fs";
 import path from "node:path";
 import { loadConfig } from "@/lib/config";
-import { blockCrossSite } from "@/lib/guard";
+import { blockCrossSite, refuseOtherProject } from "@/lib/guard";
 import { isDraftId } from "@/lib/draftId";
 import { parseDraft } from "@/lib/draftParser";
 import { cleanField } from "@/lib/steering";
@@ -91,7 +91,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const blocked = blockCrossSite(req);
+  const blocked = blockCrossSite(req) ?? refuseOtherProject(req);
   if (blocked) return blocked;
   const body = await req.json().catch(() => ({}));
   const p = params(body.date, body.option);

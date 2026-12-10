@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { loadConfig } from "@/lib/config";
-import { blockCrossSite } from "@/lib/guard";
+import { blockCrossSite, refuseOtherProject } from "@/lib/guard";
 import { cleanField } from "@/lib/steering";
 import { isDraftId } from "@/lib/draftId";
 import { acquireRunLock, releaseRunLock, touchRunLock, STALE_MS } from "@/lib/runLock";
@@ -72,7 +72,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const blocked = blockCrossSite(req);
+  const blocked = blockCrossSite(req) ?? refuseOtherProject(req);
   if (blocked) return blocked;
 
   let body: Record<string, unknown> = {};

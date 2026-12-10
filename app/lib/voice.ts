@@ -8,8 +8,8 @@ const SEP = "\n\n---\n\n";
 const STORE_CAP = 100; // keep the file from growing forever (harvest only reads the last ~12)
 export const PICKS_CAP = 2000; // bound the picks log too (~years of an every-2-days habit)
 
-function ensureDir(channel: Channel = "linkedin") {
-  fs.mkdirSync(channelPaths(channel).dir, { recursive: true });
+function ensureDir(channel: Channel = "linkedin", brandId?: string) {
+  fs.mkdirSync(channelPaths(channel, brandId).dir, { recursive: true });
 }
 
 function readBlocks(file: string): string[] {
@@ -47,9 +47,9 @@ export function looksLikePost(p: string, channel: Channel = "linkedin"): boolean
 }
 
 /** Append posts (dedup against what's already there, drop what fails looksLikePost), capped. Returns count added. */
-export function addRecentPosts(posts: string[], channel: Channel = "linkedin"): number {
-  ensureDir(channel);
-  const corpus = channelPaths(channel).corpus;
+export function addRecentPosts(posts: string[], channel: Channel = "linkedin", brandId?: string): number {
+  ensureDir(channel, brandId);
+  const corpus = channelPaths(channel, brandId).corpus;
   const existing = readBlocks(corpus);
   const seen = new Set(existing.map((b) => b.replace(/\s+/g, " ").trim().toLowerCase()));
   let added = 0;
@@ -137,27 +137,28 @@ export function recordPick(args: {
   companyPost: string;
   repostCaption?: string;
   channel?: Channel;
+  brand?: string;
 }): void {
   const channel = args.channel ?? "linkedin";
-  ensureDir(channel);
+  ensureDir(channel, args.brand);
   appendCappedJsonl(
-    channelPaths(channel).picks,
+    channelPaths(channel, args.brand).picks,
     { ts: new Date().toISOString(), date: args.date, option: args.option, pillar: args.pillar, topic: args.topic },
     PICKS_CAP
   );
   // Add the published company post to the voice corpus so future runs match it.
-  if (args.companyPost?.trim()) addRecentPosts([args.companyPost], channel);
+  if (args.companyPost?.trim()) addRecentPosts([args.companyPost], channel, args.brand);
 }
 
 /**
  * Record that the author thumbed an option down. Logged (not added to the voice corpus) so the
  * harvest can tell future runs to avoid these angles. Same exact-id join + cap as picks.
  */
-export function recordReject(args: { date: string; option: number; pillar: string; topic: string; channel?: Channel }): void {
+export function recordReject(args: { date: string; option: number; pillar: string; topic: string; channel?: Channel; brand?: string }): void {
   const channel = args.channel ?? "linkedin";
-  ensureDir(channel);
+  ensureDir(channel, args.brand);
   appendCappedJsonl(
-    channelPaths(channel).rejects,
+    channelPaths(channel, args.brand).rejects,
     { ts: new Date().toISOString(), date: args.date, option: args.option, pillar: args.pillar, topic: args.topic },
     PICKS_CAP
   );
@@ -167,21 +168,21 @@ export function recordReject(args: { date: string; option: number; pillar: strin
  * Map of draft id → posted option numbers. Joined on the EXACT draft id so same-day runs
  * (2026-05-31_185437 vs _190218) don't bleed into each other.
  */
-export function pickedOptionsByDraftId(channel: Channel = "linkedin"): Record<string, number[]> {
-  return groupOptionsByDraftId(readLogEntries(channelPaths(channel).picks));
+export function pickedOptionsByDraftId(channel: Channel = "linkedin", brandId?: string): Record<string, number[]> {
+  return groupOptionsByDraftId(readLogEntries(channelPaths(channel, brandId).picks));
 }
 
 /** Map of draft id → rejected option numbers, for showing what you've already dismissed. */
-export function rejectedOptionsByDraftId(channel: Channel = "linkedin"): Record<string, number[]> {
-  return groupOptionsByDraftId(readLogEntries(channelPaths(channel).rejects));
+export function rejectedOptionsByDraftId(channel: Channel = "linkedin", brandId?: string): Record<string, number[]> {
+  return groupOptionsByDraftId(readLogEntries(channelPaths(channel, brandId).rejects));
 }
 
 /**
  * Posted-options map AND posting cadence from a SINGLE read of the picks log — the home page
  * needs both, so this avoids reading/parsing the log twice per render.
  */
-export function pickData(channel: Channel = "linkedin"): { pickedByDraftId: Record<string, number[]>; cadence: Cadence } {
-  const entries = readLogEntries(channelPaths(channel).picks);
+export function pickData(channel: Channel = "linkedin", brandId?: string): { pickedByDraftId: Record<string, number[]>; cadence: Cadence } {
+  const entries = readLogEntries(channelPaths(channel, brandId).picks);
   return { pickedByDraftId: groupOptionsByDraftId(entries), cadence: cadenceFromPicks(entries, Date.now()) };
 }
 

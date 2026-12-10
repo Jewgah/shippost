@@ -3,6 +3,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { loadConfig } from "./config";
+import { channelDir } from "./channel";
+import { ACCOUNT_CHANNELS, isBrandId, isDefaultBrand } from "./brands";
 
 /**
  * The manual LinkedIn post queue. One JSON file per item in `<draftsDir>/.linkedin/<id>.json`,
@@ -92,19 +94,22 @@ const isVideoCandidate = (v: number) => v === VIDEO || v === ATTACHED;
 /** Item ids are built server-side, but they also arrive in query strings: only this shape is used in a path. */
 export const isQueueId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{1,120}$/.test(id);
 
-export function queueDir(channel: QueueChannel = "linkedin"): string {
+/** A non-default brand (lib/brands.ts) keeps its queue in `<its channel dir>/.queue/`, its candidates in `.visuals/` next to it. */
+export function queueDir(channel: QueueChannel = "linkedin", brandId?: string): string {
+  if (!isDefaultBrand(brandId)) return path.join(channelDir(channel, brandId), ".queue");
   const { draftsDir } = loadConfig().resolved;
   return channel === "x" ? path.join(draftsDir, "x", ".queue") : path.join(draftsDir, ".linkedin");
 }
 
-export function visualsDir(channel: QueueChannel = "linkedin"): string {
+export function visualsDir(channel: QueueChannel = "linkedin", brandId?: string): string {
+  if (!isDefaultBrand(brandId)) return path.join(channelDir(channel, brandId), ".visuals");
   const { draftsDir } = loadConfig().resolved;
   return channel === "x" ? path.join(draftsDir, "x", ".visuals") : path.join(draftsDir, ".visuals");
 }
 
 const channelOf = (item: QueueItem): QueueChannel => (item.channel === "x" ? "x" : "linkedin");
 
-export const itemPath = (id: string, channel: QueueChannel = "linkedin") => path.join(queueDir(channel), `${id}.json`);
+export const itemPath = (id: string, channel: QueueChannel = "linkedin", brandId?: string) => path.join(queueDir(channel, brandId), `${id}.json`);
 export const renderStatePath = (id: string, channel: QueueChannel = "linkedin") => path.join(queueDir(channel), `${id}.render.json`);
 /** The candidate `v` of an item: images 1-3, the clip 4, the author's video 5. Built from a validated id and an integer only. */
 export const variantImagePath = (id: string, v: number, channel: QueueChannel = "linkedin") =>
@@ -156,10 +161,10 @@ export function attachVideo(id: string, file: string): string {
   return dest;
 }
 
-export function readItem(id: string, channel: QueueChannel = "linkedin"): QueueItem | null {
+export function readItem(id: string, channel: QueueChannel = "linkedin", brandId?: string): QueueItem | null {
   if (!isQueueId(id)) return null;
   try {
-    return JSON.parse(fs.readFileSync(itemPath(id, channel), "utf8")) as QueueItem;
+    return JSON.parse(fs.readFileSync(itemPath(id, channel, brandId), "utf8")) as QueueItem;
   } catch {
     return null;
   }
@@ -181,20 +186,47 @@ export function writeItem(item: QueueItem): void {
  * name test. The folder decides the channel; LinkedIn also skips an item marked `channel: "x"`,
  * so an X item that landed in `.linkedin/` is never listed, and so never posted, there.
  */
-export function listQueue(channel: QueueChannel = "linkedin"): QueueItem[] {
+export function listQueue(channel: QueueChannel = "linkedin", brandId?: string): QueueItem[] {
   let files: string[] = [];
   try {
-    files = fs.readdirSync(queueDir(channel)).filter((f) => /^[A-Za-z0-9_-]+\.json$/.test(f));
+    files = fs.readdirSync(queueDir(channel, brandId)).filter((f) => /^[A-Za-z0-9_-]+\.json$/.test(f));
   } catch {
     return []; // no queue yet
   }
   const items: QueueItem[] = [];
   for (const f of files) {
-    const item = readItem(f.slice(0, -".json".length), channel);
+    const item = readItem(f.slice(0, -".json".length), channel, brandId);
     if (item && typeof item.id === "string" && typeof item.status === "string" && (channel === "x" || channelOf(item) === "linkedin"))
       items.push(channel === "x" ? { ...item, channel: "x" } : item);
   }
   return items.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || a.id.localeCompare(b.id));
+}
+
+/**
+ * True when any of a non-default brand's queues (all five socials, lib/brands.ts) holds an item
+ * still waiting (queued) or going out (posting). Channels past linkedin/x are folder names only
+ * until they become a `Channel`.
+ */
+export function brandHasQueued(brandId: string): boolean {
+  if (!isBrandId(brandId) || isDefaultBrand(brandId)) return false;
+  return ACCOUNT_CHANNELS.some((ch) => {
+    const dir = queueDir(ch as QueueChannel, brandId);
+    let files: string[] = [];
+    try {
+      files = fs.readdirSync(dir).filter((f) => f.endsWith(".json") && !f.endsWith(".render.json"));
+    } catch {
+      return false; // no queue for this social
+    }
+    // Any item file, whatever its name or other fields: only its status decides.
+    return files.some((f) => {
+      try {
+        const s = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"))?.status;
+        return s === "queued" || s === "posting";
+      } catch {
+        return false;
+      }
+    });
+  });
 }
 
 /** The one item "Trigger next post" may post: the oldest still queued. */

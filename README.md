@@ -206,6 +206,27 @@ Posting from the X queue goes through the official X API with your own developer
 
 `node app/scripts/x-post.mjs --job <id> --dry-run` prints the chain a queued item would send, in order, without sending anything. Each post id is saved as soon as X returns it, so a chain that fails halfway keeps what went out: **Retry** in the queue puts it back, and Post continues after the last posted id. If X answers a post with a 5xx error or times out, the item ends **failed** with "check x.com before retrying", because that post may have gone out anyway: look on x.com before you click Retry. Not verified before the first real post: that X's v2 media upload accepts these OAuth 1.0a keys (if it answers 403 or 404 the poster tries the v1.1 upload endpoint once), and how X shows a 4:5 clip in the feed. The portal steps above follow X's developer docs and may be worded differently in the console.
 
+## Projects (optional)
+
+One install can draft for several projects: your own brand, a portfolio, a single product. With no
+registry the app has one project, built from `config.json` `brand`, and works exactly as before.
+
+- The registry is `~/.shippost/brands.json`: `{ "default": "<main id>", "brands": [ { "id", "name", "kind", "siteUrl", "repos", "accounts" } ] }`.
+  Add, rename or remove projects in **Settings, Projects and accounts**; the file can also be edited by hand.
+- `id` is 1 to 40 of `a-z`, `0-9` and `-`. `kind` is `portfolio` (drafts from every postable repo),
+  `product` (drafts from its own `repos` only, each one also on the allowlist) or `personal`.
+- The main project keeps today's folders. Any other project lives in `<draftsDir>/brands/<id>/<channel>/`
+  (drafts, picks, rejects, corpus, `.queue/`). Removing a project keeps its folder and keys; adding the
+  same id again brings them back. A project with posts still queued cannot be removed.
+- `accounts` holds public identifiers only (`handle`, `pageId`, `instagramId`, `username`). Keys live in
+  `~/.shippost/keys/<id>/<channel>.json` (`chmod 600`); the main project's X keys stay in
+  `~/.shippost/x-keys.json`. No route ever returns a key value. A write rewrites the file from what the
+  app understands, so unknown fields are dropped; a file that does not parse is kept aside as
+  `brands.json.corrupt-<time>` before the next write.
+- Pick the project in the top bar (shown once there are two). Posting, rendering and stats for a project
+  other than the main one arrive with its posters; scheduled runs stay on the main project. One
+  generation runs at a time, whatever the project.
+
 ## Publish ritual (~2 min)
 
 1. Open the app, click today's draft.

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link, { useLinkStatus } from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import ThemeSwitcher from "./ThemeSwitcher";
 import QueueBoard from "./QueueBoard";
@@ -15,12 +15,19 @@ export default function TopBar({
   hasLogo = false,
   authorName = "",
   hasAvatar = false,
+  brands = [],
+  brand = "",
 }: {
   brandName: string;
   hasLogo?: boolean;
   authorName?: string;
   hasAvatar?: boolean;
+  /** Every project (lib/brands.ts); the picker shows only when there are two or more. */
+  brands?: { id: string; name: string }[];
+  /** The selected project's id (the `shippost-brand` cookie, validated server-side). */
+  brand?: string;
 }) {
+  const router = useRouter();
   const reduce = useReducedMotion();
   const path = usePathname() ?? "";
   const onX = path === "/x" || path.startsWith("/x/");
@@ -121,6 +128,28 @@ export default function TopBar({
             <span className="text-xs text-muted">· {brandName}</span>
           )}
         </Link>
+        <div className="flex items-center gap-2">
+        {brands.length > 1 && (
+          <label className="flex items-center gap-1.5 text-xs text-muted">
+            <span className="hidden sm:inline">Project</span>
+            <select
+              value={brand}
+              onChange={(e) => {
+                // Read by every server page and API route (lib/brands.ts), so the whole app follows the pick.
+                document.cookie = `shippost-brand=${encodeURIComponent(e.target.value)}; path=/; max-age=31536000; samesite=lax`;
+                router.refresh();
+              }}
+              aria-label="Project"
+              className="max-w-[8rem] cursor-pointer truncate rounded-full border border-border bg-bg px-2 py-1 text-xs font-medium text-fg transition hover:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              {brands.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <nav aria-label="Channel" className="flex items-center rounded-full border border-border p-0.5 text-xs">
           {[
             { href: "/", label: "LinkedIn", active: !onX },
@@ -138,6 +167,7 @@ export default function TopBar({
             </Link>
           ))}
         </nav>
+        </div>
         <div className="flex items-center gap-3">
           <button
             ref={queueBtnRef}
@@ -219,7 +249,9 @@ export default function TopBar({
             </div>
             {/* Both stay mounted so each badge count stays current; the other channel's board is hidden. */}
             <div hidden={onX}>
+              {/* Keyed by project: a switch remounts the boards, so they load that project's queue at once. */}
               <QueueBoard
+                key={`li-${brand}`}
                 brandName={brandName}
                 hasLogo={hasLogo}
                 authorName={authorName}
@@ -229,7 +261,7 @@ export default function TopBar({
               />
             </div>
             <div hidden={!onX}>
-              <XQueueBoard pollMs={queueOpen && onX ? 3_000 : 15_000} onCount={setQueuedX} />
+              <XQueueBoard key={`x-${brand}`} pollMs={queueOpen && onX ? 3_000 : 15_000} onCount={setQueuedX} />
             </div>
           </div>,
           document.body

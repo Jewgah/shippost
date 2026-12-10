@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { brandArg } from "./brands";
 
 /**
  * Blocks drive-by cross-site requests (CSRF) to mutating routes.
@@ -17,4 +18,13 @@ export function blockCrossSite(req: Request): NextResponse | null {
     return NextResponse.json({ error: "forbidden (cross-site request)" }, { status: 403 });
   }
   return null;
+}
+
+/**
+ * Another project than the main one is selected (lib/brands.ts): routes that only know the main
+ * project's files answer 409 instead of silently acting on the main project. Null to proceed.
+ */
+export function refuseOtherProject(req: Request): NextResponse | null {
+  if (!brandArg(req)) return null;
+  return NextResponse.json({ error: "not available for this project yet: switch the Project picker to the main project" }, { status: 409 });
 }

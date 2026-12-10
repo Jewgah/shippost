@@ -3,12 +3,14 @@ import { readStats } from "@/lib/stats";
 import { loadConfig } from "@/lib/config";
 import { readScoreCheck } from "@/scripts/score-check.mjs";
 import RefreshStats from "@/components/RefreshStats";
+import { currentBrandArg } from "@/lib/currentBrand";
 
 export const dynamic = "force-dynamic";
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 
-export default function StatsPage() {
+export default async function StatsPage() {
+  if (await currentBrandArg()) return <OtherProject title="How it goes" />;
   const { stats, error } = readStats();
   const s = stats?.analysis.summary;
   const check = stats ? readScoreCheck(loadConfig().resolved.draftsDir, stats.posts) : null;
@@ -121,6 +123,19 @@ export default function StatsPage() {
           </section>
         </>
       )}
+    </div>
+  );
+}
+
+/** Another project (top bar picker): these pages read the author's own LinkedIn profile, which belongs to the main project. */
+function OtherProject({ title }: { title: string }) {
+  return (
+    <div className="mx-auto max-w-4xl">
+      <Link href="/" className="text-sm text-muted hover:text-accent">
+        Back
+      </Link>
+      <h1 className="mt-4 text-2xl font-semibold tracking-tight text-fg">{title}</h1>
+      <p className="mt-1 text-sm text-muted">Nothing for this project yet: this page reads your own LinkedIn profile, which belongs to the main project. Switch the Project picker back to it to see yours.</p>
     </div>
   );
 }

@@ -4,15 +4,17 @@ import { readDraft } from "@/lib/drafts";
 import { rejectedOptionsByDraftId } from "@/lib/voice";
 import DraftCarousel from "@/components/DraftCarousel";
 import { formatDraftId } from "@/lib/draftId";
+import { currentBrandArg } from "@/lib/currentBrand";
 
 export const dynamic = "force-dynamic";
 
 export default async function XDraftPage({ params }: { params: Promise<{ date: string }> }) {
   const { date } = await params;
-  const draft = readDraft(date, "x");
+  const brand = await currentBrandArg();
+  const draft = readDraft(date, "x", brand);
   if (!draft) notFound();
 
-  const rejectedOptions = rejectedOptionsByDraftId("x")[date] ?? [];
+  const rejectedOptions = rejectedOptionsByDraftId("x", brand)[date] ?? [];
 
   return (
     <div>

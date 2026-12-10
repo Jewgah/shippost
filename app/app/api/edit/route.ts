@@ -7,6 +7,7 @@ import { blockCrossSite } from "@/lib/guard";
 import { cleanField } from "@/lib/steering";
 import { isDraftId } from "@/lib/draftId";
 import { channelPaths, resolveChannel } from "@/lib/channel";
+import { brandArg } from "@/lib/brands";
 import { appendVoiceEdit } from "@/scripts/voice-examples.mjs";
 import { parseDraft } from "@/lib/draftParser";
 import { acquireRunLock, releaseRunLock } from "@/lib/runLock";
@@ -41,7 +42,8 @@ export async function POST(req: Request) {
   if (!prompt) return NextResponse.json({ error: "empty prompt" }, { status: 400 });
 
   const { resolved } = loadConfig();
-  const cp = channelPaths(channel);
+  const brand = brandArg(req);
+  const cp = channelPaths(channel, brand);
   const file = path.join(cp.dir, `${date}.md`);
   if (!fs.existsSync(file)) return NextResponse.json({ error: "draft not found" }, { status: 404 });
 
@@ -58,7 +60,8 @@ export async function POST(req: Request) {
       return null;
     }
   };
-  const textBefore = channel === "linkedin" && !company ? optionText() : null;
+  // The voice-edit log is the main project's (it teaches the author's own voice).
+  const textBefore = channel === "linkedin" && !company && !brand ? optionText() : null;
 
   const script = path.join(resolved.repoRoot, "engine", "edit.sh");
   const child = spawn("bash", [script], {

@@ -58,6 +58,15 @@ else
 fi
 
 # ---------- BRAND (the page you post to) ----------
+# Another project (app/lib/brands.ts, SHIPPOST_BRAND_NAME): its own name and site, never the main
+# brand's offers or landing URL.
+if [ -n "${SHIPPOST_BRAND_NAME:-}" ]; then
+  echo
+  echo "### BRAND - the project these posts are for"
+  echo "  Name: $SHIPPOST_BRAND_NAME   (kind: ${SHIPPOST_BRAND_KIND:-portfolio})"
+  [ -n "${SHIPPOST_BRAND_SITE:-}" ] && echo "  Site URL: $SHIPPOST_BRAND_SITE   (the first-comment link; never invent other links)"
+  echo "  Write in the author's real, human first-person voice, no marketing adjectives."
+else
 echo
 echo "### BRAND — the company page these posts go on (the author's own brand)"
 echo "  Name: $CFG_BRAND_NAME"
@@ -70,6 +79,7 @@ echo "  Name: $CFG_BRAND_NAME"
 echo "  IMPORTANT: you may name the brand and frame posts around it, but write in"
 echo "  the author's real, human first-person voice — do NOT copy marketing adjectives."
 [ -n "$CFG_LOGO_PATH" ] && [ -f "$CFG_LOGO_PATH" ] && echo "  (A brand logo exists; the author attaches it manually when they want it — NEVER suggest the logo as one of the 3 suggested visuals.)"
+fi
 
 # ---------- SCRUB hints ----------
 echo
@@ -85,6 +95,18 @@ echo "  secrets, tokens, DB names, internal/staging URLs, IPs."
 echo
 echo "### PILLAR build-in-public  — recent commits in allowlisted repos"
 [ -n "$SCOPE" ] && echo "  (scoped to project: $SCOPE)"
+# A "product" project (app/lib/brands.ts) is mined from its own repos only (SHIPPOST_BRAND_REPOS,
+# one absolute path per line, each also on the allowlist). Any other kind mines the whole allowlist.
+PRODUCT_ONLY=0
+[ "${SHIPPOST_BRAND_KIND:-}" = "product" ] && PRODUCT_ONLY=1
+[ "$PRODUCT_ONLY" -eq 1 ] && echo "  (product project: only its own repos)"
+in_brand_repos() { # $1 = repo path
+  local want="${1%/}" b
+  while IFS= read -r b; do
+    [ -n "$b" ] && [ "${b%/}" = "$want" ] && return 0
+  done <<< "${SHIPPOST_BRAND_REPOS:-}"
+  return 1
+}
 if [ -f "$CFG_REPO_ALLOWLIST" ]; then
   while IFS= read -r line; do
     case "$line" in ''|\#*) continue ;; esac
@@ -92,6 +114,9 @@ if [ -f "$CFG_REPO_ALLOWLIST" ]; then
     case "$line" in "~"|"~/"*) repo="${HOME}${line#\~}" ;; *) repo="$line" ;; esac
     # honor an optional single-project scope (allowlist-bounded)
     if [ -n "$SCOPE" ] && [ "$(basename "$repo")" != "$SCOPE" ]; then
+      continue
+    fi
+    if [ "$PRODUCT_ONLY" -eq 1 ] && ! in_brand_repos "$repo"; then
       continue
     fi
     if [ ! -d "$repo/.git" ]; then
@@ -154,7 +179,9 @@ echo "### RECENT DRAFTS — option topics already offered (do NOT repeat these)"
 # LinkedIn ones, so X does not re-post the same week topic verbatim. (A function, not an inline
 # block in the process substitution: bash 3.2 on macOS mis-parses quotes inside <( ... ).)
 recent_draft_files() {
-  if [ "$CHANNEL" = "x" ]; then
+  if [ -n "${SHIPPOST_BRAND_DIR:-}" ]; then
+    ls -1t "$SHIPPOST_BRAND_DIR"/*.md 2>/dev/null | head -"$CFG_RECENT_DRAFTS" # another project's own drafts
+  elif [ "$CHANNEL" = "x" ]; then
     ls -1t "$X_DIR"/*.md 2>/dev/null | head -"$CFG_RECENT_DRAFTS"
     ls -1t "$BOOST_DIR"/*.md 2>/dev/null | head -3
   else
@@ -175,6 +202,7 @@ done < <(recent_draft_files)
 # We surface the recent rejected topics so the model avoids them and close variants.
 REJECTS_LOG="$BOOST_DIR/.rejects.jsonl"
 [ "$CHANNEL" = "x" ] && REJECTS_LOG="$X_DIR/.rejects.jsonl"
+[ -n "${SHIPPOST_BRAND_DIR:-}" ] && REJECTS_LOG="$SHIPPOST_BRAND_DIR/.rejects.jsonl"
 if [ -f "$REJECTS_LOG" ]; then
   # length<=120 guards against a pathological topic bloating (or injecting structure into) the prompt
   rejected="$(tail -n 60 "$REJECTS_LOG" 2>/dev/null | jq -r '.topic // empty' 2>/dev/null | awk 'NF && length<=120' | sort -u)"

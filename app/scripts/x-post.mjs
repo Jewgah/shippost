@@ -59,7 +59,8 @@ function loadConfig() {
   }
 }
 
-export const keysPath = () => join(homedir(), '.shippost', 'x-keys.json');
+// SHIPPOST_X_KEYS: another project's keys file (lib/accountCheck.ts runs --check with it).
+export const keysPath = () => process.env.SHIPPOST_X_KEYS || join(homedir(), '.shippost', 'x-keys.json');
 const KEYS_HELP = 'X keys not set: write ~/.shippost/x-keys.json with apiKey, apiSecret, accessToken and accessSecret (see README, X posting)';
 
 /** The four keys, or null when the file is missing or incomplete. Warns when the file is readable by others. */

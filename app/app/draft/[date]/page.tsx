@@ -4,16 +4,18 @@ import { readDraft, getStatus, renderedVisualOptions, carouselOptions } from "@/
 import { rejectedOptionsByDraftId } from "@/lib/voice";
 import DraftCarousel from "@/components/DraftCarousel";
 import { formatDraftId } from "@/lib/draftId";
+import { currentBrandArg } from "@/lib/currentBrand";
 
 export const dynamic = "force-dynamic";
 
 export default async function DraftPage({ params }: { params: Promise<{ date: string }> }) {
   const { date } = await params;
-  const draft = readDraft(date);
+  const brand = await currentBrandArg();
+  const draft = readDraft(date, "linkedin", brand);
   if (!draft) notFound();
 
   const status = getStatus();
-  const rejectedOptions = rejectedOptionsByDraftId()[date] ?? [];
+  const rejectedOptions = rejectedOptionsByDraftId("linkedin", brand)[date] ?? [];
   const renderedOptions = renderedVisualOptions(date);
   const builtCarousels = carouselOptions(date);
 

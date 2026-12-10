@@ -105,6 +105,11 @@ function allowlistResolved(): Set<string> {
   }
 }
 
+/** The allowlisted repos, absolute and resolved, in a stable order. */
+export function listAllowlist(): string[] {
+  return [...allowlistResolved()].sort();
+}
+
 /**
  * List the sub-folders of `target` (defaulting to the configured projects root, else home),
  * clamped so the browser can never climb above the home dir. Each entry says whether it's a git

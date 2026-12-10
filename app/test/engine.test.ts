@@ -281,3 +281,49 @@ describe("harvest.sh RECENT DRAFTS on the X channel", () => {
     fs.rmSync(d, { recursive: true, force: true });
   }, 20_000);
 });
+
+describe("projects (app/lib/brands.ts) in the engine", () => {
+  it("harvest: a product project mines only its own repos; any other kind mines the whole allowlist", () => {
+    const repo = path.join(tmp, "repo");
+    const other = sh("harvest.sh", { SHIPPOST_BRAND_KIND: "product", SHIPPOST_BRAND_REPOS: "/not/this/one" });
+    expect(other).toContain("product project: only its own repos");
+    expect(other).not.toContain("add flux capacitor to the harvester");
+    const own = sh("harvest.sh", { SHIPPOST_BRAND_KIND: "product", SHIPPOST_BRAND_REPOS: `/elsewhere\n${repo}/` });
+    expect(own).toContain("add flux capacitor to the harvester");
+    expect(sh("harvest.sh", { SHIPPOST_BRAND_KIND: "portfolio", SHIPPOST_BRAND_REPOS: "/not/this/one" })).toContain("add flux capacitor to the harvester");
+  }, 30_000);
+
+  it("generate: SHIPPOST_BRAND_DIR is the run's folder and the prompt names the project and its kind", () => {
+    const brandDir = path.join(tmp, "drafts-brand", "brands", "acme", "linkedin");
+    const promptFile = path.join(tmp, "brand-prompt.txt");
+    const stub = path.join(tmp, "claude-brand-stub.sh");
+    fs.writeFileSync(stub, `#!/bin/bash\nprintf '%s' "$2" > "${promptFile}"\nprintf '# drafts\\n' > "\${SHIPPOST_BRAND_DIR}/\${SHIPPOST_STAMP}.md"\n`);
+    fs.chmodSync(stub, 0o755);
+    const cfg = path.join(tmp, "config-brand.json");
+    fs.writeFileSync(
+      cfg,
+      JSON.stringify({
+        author: { name: "Test Author" },
+        brand: { name: "TestBrand" },
+        harvest: { repoAllowlistFile: "does-not-matter.txt", skillsRoot: path.join(tmp, "skills") },
+        output: { draftsDir: path.join(tmp, "drafts-brand") },
+        engine: { claudeBin: stub, minGapHours: 46 },
+      })
+    );
+    const stamp = "2031-02-02_000000";
+    sh("generate.sh", {
+      SHIPPOST_CONFIG: cfg,
+      SHIPPOST_STAMP: stamp,
+      SHIPPOST_FORCE: "1",
+      SHIPPOST_BRAND_DIR: brandDir,
+      SHIPPOST_BRAND_NAME: "Acme",
+      SHIPPOST_BRAND_KIND: "product",
+      SHIPPOST_BRAND_SITE: "https://acme.test",
+    });
+    expect(fs.existsSync(path.join(brandDir, `${stamp}.md`))).toBe(true);
+    expect(JSON.parse(fs.readFileSync(path.join(brandDir, ".last_generate.json"), "utf8"))).toMatchObject({ ok: true, date: stamp });
+    expect(fs.existsSync(path.join(tmp, "drafts-brand", `${stamp}.md`))).toBe(false);
+    const prompt = fs.readFileSync(promptFile, "utf8");
+    expect(prompt).toContain("Write for the project 'Acme' (site: https://acme.test), a single product");
+  }, 30_000);
+});

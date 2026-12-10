@@ -9,6 +9,7 @@ import { boardId } from "@/scripts/board.mjs";
 import { loadConfig } from "@/lib/config";
 import TopPicks from "@/components/TopPicks";
 import { cardByGif, defaultCards, listCards } from "@/lib/commentCards";
+import { currentBrandArg } from "@/lib/currentBrand";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,24 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
   const { pick } = await searchParams;
   const status = getStatus();
   if (status.firstLaunch) redirect("/onboarding");
+
+  // Another project (top bar picker): its own drafts only. The board, its queue and its visuals are the main project's.
+  const brand = await currentBrandArg();
+  if (brand) {
+    const own = pickData("linkedin", brand);
+    const brandDrafts = listDrafts(own.pickedByDraftId, "linkedin", brand);
+    return (
+      <div>
+        <GeneratePanel />
+        {brandDrafts.length > 0 && <CadenceBar cadence={own.cadence} />}
+        {brandDrafts.length > 0 ? (
+          <DraftList drafts={brandDrafts} />
+        ) : (
+          <p className="mt-6 text-sm text-muted">No LinkedIn drafts for this project yet: generate the first ones above.</p>
+        )}
+      </div>
+    );
+  }
 
   // One read of the picks log feeds both the posted badges and the cadence bar.
   const { pickedByDraftId, cadence } = pickData();
