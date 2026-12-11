@@ -330,9 +330,9 @@ written directly in the social app does not appear, and neither does a hand mark
 The top bar has one tab per channel: LinkedIn, X, Facebook, Instagram, Reddit and TikTok (a select on a phone).
 The four newer tabs work like X: generate 5 drafts, edit them with AI, mark one posted or "Not for me",
 and add an option to that channel's own queue (`<draftsDir>/<channel>/.queue/`, or the project's
-`<draftsDir>/brands/<id>/<channel>/.queue/`). Queued posts are approved in the queue. Facebook posts
-them to the project's Page on a click once its keys are set (see "Facebook and Instagram posting"
-below); Instagram and Reddit posts wait in the queue; TikTok is posted by hand. The Facebook, Instagram
+`<draftsDir>/brands/<id>/<channel>/.queue/`). Queued posts are approved in the queue. Facebook and
+Instagram post them to the project's Page or Instagram account on a click once their keys are set (see
+"Facebook and Instagram posting" below); Reddit posts wait in the queue; TikTok is posted by hand. The Facebook, Instagram
 and Reddit tabs say whether the selected project has a keys file for it
 (`~/.shippost/keys/<id>/<channel>.json`), with a link to Settings.
 
@@ -369,7 +369,8 @@ the other socials. In the TikTok queue:
 
 ## Facebook and Instagram posting
 
-**Facebook works today; Instagram is not built yet** (it will reuse the same Meta app). An approved post
+**Facebook and Instagram both post from the queue, through the same Meta app.** Facebook first; the
+Instagram part follows. An approved post
 in the Facebook queue gets a **Post** button once the selected project has its own keys file. The click
 starts `node app/scripts/fb-post.mjs --job <id> [--brand <project id>]`, which publishes that one post to
 that project's Page with that project's token. A project with no keys file of its own posts nothing:
@@ -440,6 +441,80 @@ Sources (read 2026-12-11): developers.facebook.com/docs/pages-api/posts,
 /docs/graph-api/reference/page/photos/, /docs/video-api/guides/reels-publishing,
 /docs/facebook-login/guides/access-tokens/get-long-lived, /docs/development/build-and-test/app-modes,
 /docs/graph-api/reference/page/, /docs/graph-api/guides/error-handling.
+
+### Instagram
+
+An approved post in the Instagram queue gets a **Post** button once the selected project has its own
+`instagram.json` (its `facebook.json` does not count) and the post has a file Instagram can take. The
+click starts `node app/scripts/ig-post.mjs --job <id> [--brand <project id>]`, which publishes that one
+post to that project's Instagram account with that project's token.
+
+What goes out, decided by the post's file (the `asset` of its queue item):
+
+- one https address ending in `.jpg` or `.jpeg`: an image post;
+- a list of such addresses (2 to 20, in order): a carousel;
+- a local `.mp4` (the option's `_Video:_` line): a Reel, its bytes sent through Meta's resumable upload.
+
+**Images need a public JPEG address, and no image host is set up yet.** Meta: "JPEG is the only image
+format supported" and "the media must be hosted on a publicly accessible server". Instagram fetches the
+image itself; shippost never uploads an image anywhere. A local image (the queue's candidate images
+included), a `.png` address, or a local file inside a list is refused before anything is sent, and the
+post stays queued with that message. Until a host exists, an image post needs its address written by
+hand into the post's queue file (`<draftsDir>/instagram/.queue/<id>.json`, or the project's
+`brands/<id>/instagram/.queue/`), as `"asset": "https://.../photo.jpg"` or a list for a carousel. Reels
+work from the board today. Meta's specs: images JPEG, 8 MB, 4:5 to 1.91:1; Reels mp4 or mov, 3 seconds to
+15 minutes, 300 MB (shippost's own `_Video:_` cap is 200 MB).
+
+Each run, in order: read the day's quota (`GET /{ig-user-id}/content_publishing_limit`; when
+`quota_usage` has reached `config.quota_total` nothing is sent and the post stays queued), create the
+container (`POST /{ig-user-id}/media`), read its `status_code` until `FINISHED` (the first read at once,
+then once a minute, at most 6 reads, as Meta recommends; `SHIPPOST_IG_POLL_MS` changes the delay), then
+publish it once (`POST /{ig-user-id}/media_publish`) and read its `permalink` for the link. A caption
+over 2,200 characters is cut to 2,200: its start is kept and the hashtags that closed it stay at the end.
+
+**Setup, once per project:**
+
+1. **A professional Instagram account** (business or creator) **linked to the project's Facebook
+   Page** (Instagram settings, or the Page's linked accounts). The link is needed for this flavour of the
+   API, and anyway to boost a post as an ad later (Meta's "Instagram Login" flavour cannot reach ads).
+2. **The same Meta app as Facebook**, with the permissions `instagram_basic`,
+   `instagram_content_publish` and `pages_read_engagement` added to the user token (Graph API Explorer).
+3. **The Instagram account id:** `GET /{page-id}?fields=instagram_business_account` with that token.
+4. **Write the keys file** `~/.shippost/keys/<project id>/instagram.json` (the main project too, under its
+   own id), `{"igUserId": "...", "accessToken": "..."}`, then `chmod 600` it, as for Facebook.
+
+**What happens when it goes wrong:**
+
+- Before the publish step nothing can be public, so any refusal or error there (a bad file, the quota
+  used up, an HTTP error on the quota, a container, the upload or a status read, or still processing after
+  the last read) puts the post back in the queue, still approved, with the message. Press Post again.
+  This differs from Facebook on one point: a 5xx while creating a container also goes back to the queue.
+- A container that Instagram reports as `ERROR` or `EXPIRED`: the post is marked **failed**, "check the
+  account before retrying", and it is not published.
+- The publish step answers 5xx, or no answer comes back: **failed**, "check the account before
+  retrying", and it is never sent again on its own. Look at the account, then **Back to the queue** or
+  **Remove**. A run that stopped half way shows the same way.
+- A post that went out gets its link and one line on **Activity** (kind image, carousel or video, the
+  registry's Instagram handle, cost: none).
+
+The token is never printed, logged, written into the queue or the ledger, nor returned by the app.
+
+**ASSUMED, not checked against a real account yet** (no account, app or token existed when this was built):
+
+- that a long-lived Page-scoped user token (or a Page token) works on these endpoints; whether a system
+  user token works for publishing is not confirmed by any page read;
+- step 3's field `instagram_business_account` (not on the pages read for this work);
+- that a carousel's image items need no status read of their own (Meta's page does not say; only the
+  carousel container is read), and that a list of one address is better sent as a plain image post;
+- the fallback link when Meta returns no `permalink`: the account's profile address from the registry;
+- the Graph API version `v27.0`, the one in Meta's examples on 2026-12-11. Meta's page gives both 100 and
+  50 posts per 24 hours: the quota endpoint's own numbers are what shippost trusts.
+
+Sources (read 2026-12-11): developers.facebook.com/docs/instagram-platform/content-publishing/,
+/docs/instagram-platform/instagram-graph-api/reference/ig-user/media,
+/docs/instagram-platform/instagram-graph-api/reference/ig-user/content_publishing_limit,
+/docs/instagram-platform/instagram-graph-api/reference/ig-container,
+/docs/instagram-platform/instagram-graph-api/reference/ig-media.
 
 ## Publish ritual (~2 min)
 

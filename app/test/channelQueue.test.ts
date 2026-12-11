@@ -254,7 +254,7 @@ describe("/api/queue approve and trigger", () => {
       expect(readItem("facebook", item.id).status).toBe("failed");
     });
 
-    it("Instagram with keys is still refused: no poster for it", async () => {
+    it("an Instagram item that is not approved is refused with keys present, and no poster starts", async () => {
       writeKeys("main", TOKEN);
       fs.writeFileSync(path.join(home, ".shippost", "keys", "main", "instagram.json"), "{}");
       const { item } = await (await add("instagram")).json();
@@ -262,6 +262,90 @@ describe("/api/queue approve and trigger", () => {
       expect(t.status).toBe(409);
       expect(spawned).toHaveLength(0);
       fs.rmSync(path.join(home, ".shippost", "keys", "main", "instagram.json"));
+    });
+  });
+
+  describe("Instagram trigger starts ig-post.mjs", () => {
+    const IG_TOKEN = "IGQ-fake-token-main";
+    const keysFile = (brand: string, c = "instagram") => path.join(home, ".shippost", "keys", brand, `${c}.json`);
+    const writeIgKeys = (brand: string, c = "instagram") => {
+      fs.mkdirSync(path.dirname(keysFile(brand)), { recursive: true });
+      fs.writeFileSync(keysFile(brand, c), JSON.stringify(c === "instagram" ? { igUserId: "17840000000000001", accessToken: IG_TOKEN } : { pageId: "1", pageToken: IG_TOKEN }));
+    };
+    afterEach(() => {
+      for (const b of ["main", ACME]) for (const c of ["instagram", "facebook"]) fs.rmSync(keysFile(b, c), { force: true });
+      fs.rmSync(queueDir("instagram", ACME), { recursive: true, force: true });
+    });
+    const igRuns = () => spawned.filter((s) => s.args.some((a) => a.endsWith("ig-post.mjs")));
+    const putItem = (id: string, extra: Record<string, unknown>, brand?: string) => {
+      fs.mkdirSync(queueDir("instagram", brand), { recursive: true });
+      fs.writeFileSync(
+        path.join(queueDir("instagram", brand), `${id}.json`),
+        JSON.stringify({ id, channel: "instagram", draft: DRAFT, option: 1, topic: "t", mode: "personal", text: "A post.", repost: "", status: "queued", createdAt: "2026-12-10T12:00:00Z", ...extra })
+      );
+    };
+    const readIg = (id: string, brand?: string) => JSON.parse(fs.readFileSync(path.join(queueDir("instagram", brand), `${id}.json`), "utf8"));
+    const JPEGS = ["https://cdn.example.com/a.jpg", "https://cdn.example.com/b.jpeg"];
+
+    it("main project, approved, own instagram.json: spawns ig-post.mjs --job <id>, the carousel list kept; no answer holds the token", async () => {
+      writeIgKeys("main");
+      putItem("ig-1", { approved: true, asset: JPEGS });
+      const t = await (await route()).POST(post({ channel: "instagram", action: "trigger", id: "ig-1" }));
+      const body = await t.text();
+      expect(t.status, body).toBe(200);
+      expect(igRuns()).toHaveLength(1);
+      const args = igRuns()[0].args;
+      expect(args.slice(args.findIndex((a) => a.endsWith("ig-post.mjs")) + 1)).toEqual(["--job", "ig-1"]);
+      expect(spawned.filter((s) => s.args.some((a) => a.endsWith("fb-post.mjs")))).toHaveLength(0);
+      expect(readIg("ig-1").asset).toEqual(JPEGS);
+      const list = await (await (await route()).GET(get("?channel=instagram"))).text();
+      expect(body + list).not.toContain(IG_TOKEN);
+    });
+
+    it("another project gets --brand <id>; its facebook.json alone, or the main project's instagram.json, never counts", async () => {
+      writeIgKeys(ACME, "facebook");
+      writeIgKeys("main");
+      putItem("ig-2", { approved: true, asset: JPEGS[0] }, ACME);
+      const refused = await (await route()).POST(post({ channel: "instagram", action: "trigger", id: "ig-2" }, cookie));
+      expect(refused.status).toBe(409);
+      expect(igRuns()).toHaveLength(0);
+      expect(readIg("ig-2", ACME)).toMatchObject({ status: "queued", approved: true });
+      writeIgKeys(ACME);
+      const ok = await (await route()).POST(post({ channel: "instagram", action: "trigger", id: "ig-2" }, cookie));
+      expect(ok.status).toBe(200);
+      const args = igRuns()[0].args;
+      expect(args.slice(args.findIndex((a) => a.endsWith("ig-post.mjs")) + 1)).toEqual(["--job", "ig-2", "--brand", ACME]);
+    });
+
+    it("the main project with only another project's instagram.json is refused", async () => {
+      writeIgKeys(ACME);
+      putItem("ig-3", { approved: true, asset: JPEGS[0] });
+      expect((await (await route()).POST(post({ channel: "instagram", action: "trigger", id: "ig-3" }))).status).toBe(409);
+      expect(igRuns()).toHaveLength(0);
+      expect(readIg("ig-3").status).toBe("queued");
+    });
+
+    it("requeue puts a failed Instagram item back queued and approved, error cleared, nothing started", async () => {
+      writeIgKeys("main");
+      putItem("ig-4", { approved: true, status: "failed", error: "x: check the account before retrying" });
+      const r = await (await route()).POST(post({ channel: "instagram", action: "requeue", id: "ig-4" }));
+      expect(r.status).toBe(200);
+      expect(readIg("ig-4")).toMatchObject({ status: "queued", approved: true });
+      expect(readIg("ig-4").error).toBeUndefined();
+      expect(spawned).toHaveLength(0);
+    });
+
+    it("a 'posting' Instagram item with no live run is listed failed, on disk too, with the account hint; a fresh lock keeps it posting", async () => {
+      putItem("ig-5", { approved: true, status: "posting" });
+      const lock = path.join(queueDir("instagram"), ".lock");
+      fs.writeFileSync(lock, "1");
+      const live = (await (await (await route()).GET(get("?channel=instagram"))).json()).items.find((i: { id: string }) => i.id === "ig-5");
+      expect(live.status).toBe("posting");
+      fs.rmSync(lock);
+      const dead = (await (await (await route()).GET(get("?channel=instagram"))).json()).items.find((i: { id: string }) => i.id === "ig-5");
+      expect(dead.status).toBe("failed");
+      expect(dead.error).toContain("check the account before retrying");
+      expect(readIg("ig-5").status).toBe("failed");
     });
   });
 

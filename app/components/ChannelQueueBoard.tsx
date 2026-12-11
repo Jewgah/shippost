@@ -16,20 +16,50 @@ type Item = {
   media: boolean;
   /** The author's own video (`_Video:_`), an absolute path on this machine. */
   attachVideo?: string;
+  /** The post's own file: a path or an address; Instagram, a list of addresses is a carousel. */
+  asset?: string | string[] | null;
   error?: string;
-  /** Facebook, once posted: the post's address. */
+  /** Facebook and Instagram, once posted: the post's address. */
   url?: string;
   postedAt?: string;
 };
 type Queue = { items: Item[]; hasKeys: boolean };
+
+const isPublicJpeg = (v: unknown) => {
+  if (typeof v !== "string") return false;
+  try {
+    const u = new URL(v.trim());
+    return u.protocol === "https:" && /\.jpe?g$/i.test(u.pathname);
+  } catch {
+    return false;
+  }
+};
+const isLocalMp4 = (v: unknown) => typeof v === "string" && !/^[a-z][a-z0-9+.-]*:/i.test(v) && /\.mp4$/i.test(v);
+
+/**
+ * Instagram takes what app/scripts/ig-post.mjs can send (it decides; this only hides a Post that would
+ * bounce): one public JPEG address, a list of 1 to 20, or a local .mp4 (the item's own, else its `_Video:_`).
+ */
+function instagramCanPost(i: Item): boolean {
+  const a = i.asset;
+  if (Array.isArray(a)) return a.length > 0 && a.length <= 20 && a.every(isPublicJpeg);
+  if (a) return isPublicJpeg(a) || isLocalMp4(a);
+  return isLocalMp4(i.attachVideo);
+}
+
+/** The channels shippost posts to itself on a Post click (POST /api/queue trigger), and what each posts to. */
+const POSTED: Partial<Record<QueueOnlyChannel, { target: string; look: string }>> = {
+  facebook: { target: "this project's Facebook Page", look: "Look at the Page first: the post may already be on it." },
+  instagram: { target: "this project's Instagram account", look: "Look at the account first: the post may already be on it." },
+};
 
 const btn =
   "min-h-[44px] cursor-pointer rounded-lg px-3 py-2 text-sm text-muted transition duration-200 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-50";
 
 /**
  * The account line, shared by the channel page and its queue, from ONE test: does the selected
- * project have a keys file for this channel (lib/brands.ts keysFileFor). Facebook with keys posts an
- * approved item on Post; Instagram and Reddit have no poster yet, so approved posts wait.
+ * project have a keys file for this channel (lib/brands.ts keysFileFor). Facebook and Instagram with
+ * keys post an approved item on Post; Reddit has no poster yet, so approved posts wait.
  */
 export function ConnectionLine({ channel, hasKeys }: { channel: QueueOnlyChannel; hasKeys: boolean }) {
   // TikTok is posted by hand: there are no keys to connect, so no Settings link.
@@ -42,10 +72,11 @@ export function ConnectionLine({ channel, hasKeys }: { channel: QueueOnlyChannel
   return (
     <p role="status" className="rounded-lg border border-border bg-surface/60 px-3 py-2 text-sm text-muted">
       {hasKeys
-        ? channel === "facebook"
-          ? "Connected: an approved post goes to this project's Facebook Page when you press Post."
+        ? POSTED[channel]
+          ? `Connected: an approved post goes to ${POSTED[channel]!.target} when you press Post.`
           : `Keys found: posting to ${CHANNEL_LABEL[channel]} is not built yet, approved posts wait in the queue.`
         : "Not connected: approved posts wait in the queue."}{" "}
+      {channel === "instagram" && "Instagram takes an image only from a public JPEG address (https, .jpg): a local image is refused, a Reel is sent from its .mp4."}{" "}
       <Link href="/settings" className="cursor-pointer text-accent underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
         {hasKeys ? "Settings" : `Connect ${CHANNEL_LABEL[channel]} in Settings`}
       </Link>
@@ -54,9 +85,9 @@ export function ConnectionLine({ channel, hasKeys }: { channel: QueueOnlyChannel
 }
 
 // The Facebook / Instagram / Reddit / TikTok queue (POST /api/queue). Items are approved here.
-// Facebook: an approved item gets a Post button when the project has its keys file, and the board
-// also lists the posts going out, posted (with their link) and failed (with Back to the queue).
-// Instagram and Reddit have no poster: approved items wait. TikTok's approved items get "Post by
+// Facebook and Instagram: an approved item gets a Post button when the project has its keys file, and
+// the board also lists the posts going out, posted (with their link) and failed (with Back to the queue).
+// Reddit has no poster: approved items wait. TikTok's approved items get "Post by
 // hand" instead (HandPost below): the app copies, links and records, never uploads.
 export default function ChannelQueueBoard({
   channel,
@@ -95,9 +126,10 @@ export default function ChannelQueueBoard({
   }, [load, pollMs]);
 
   const queued = (q?.items ?? []).filter((i) => i.status === "queued");
-  // Only Facebook has a poster here: the other boards keep showing their queued items only.
+  const posted = POSTED[channel];
+  // Only Facebook and Instagram have a poster here: the other boards keep showing their queued items only.
   // The 10 most recent: posted items stay in the queue folder for good.
-  const done = channel === "facebook" ? (q?.items ?? []).filter((i) => i.status !== "queued").reverse().slice(0, 10) : [];
+  const done = posted ? (q?.items ?? []).filter((i) => i.status !== "queued").reverse().slice(0, 10) : [];
   useEffect(() => onCount?.(queued.length), [queued.length, onCount]);
 
   const send = async (id: string, body: Record<string, unknown> | null) => {
@@ -140,7 +172,7 @@ export default function ChannelQueueBoard({
             </div>
           </div>
           <p className="line-clamp-3 whitespace-pre-line text-sm text-fg/90">{i.text}</p>
-          {channel === "facebook" && i.error && (
+          {posted && i.error && (
             <p role="alert" className="break-words text-xs text-red-400">
               Not posted: {i.error}
             </p>
@@ -162,12 +194,17 @@ export default function ChannelQueueBoard({
               Open the draft
             </Link>
           </div>
-          {channel === "facebook" && i.approved && q?.hasKeys && (
+          {channel === "instagram" && i.approved && q?.hasKeys && !instagramCanPost(i) && (
+            <p className="text-xs text-muted">
+              Not postable yet: Instagram takes an image only from a public JPEG address, and shippost has no image host. Add a _Video:_ line with an .mp4 to the option for a Reel, or put the image&apos;s https .jpg address in this post&apos;s queue file (see the README).
+            </p>
+          )}
+          {posted && i.approved && q?.hasKeys && (channel !== "instagram" || instagramCanPost(i)) && (
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" onClick={() => send(i.id, { action: "trigger" })} disabled={Boolean(busyId)} className={primary}>
                 {busyId === i.id ? "Starting…" : "Post"}
               </button>
-              <span className="text-xs text-muted">Posts it now to this project&apos;s Facebook Page.</span>
+              <span className="text-xs text-muted">Posts it now to {posted.target}.</span>
             </div>
           )}
           {channel === "tiktok" && i.approved && <HandPost item={i} busy={Boolean(busyId)} onPosted={(url) => send(i.id, { action: "posted", url })} />}
@@ -196,7 +233,7 @@ export default function ChannelQueueBoard({
               <p className="line-clamp-2 whitespace-pre-line text-sm text-fg/80">{i.text}</p>
               {i.status === "posted" && i.url && (
                 <a href={i.url} target="_blank" rel="noopener noreferrer" className={`${btn} inline-flex items-center text-accent`}>
-                  Open the post on Facebook
+                  Open the post on {label}
                 </a>
               )}
               {i.status === "failed" && (
@@ -213,7 +250,7 @@ export default function ChannelQueueBoard({
                     <button type="button" onClick={() => send(i.id, null)} disabled={Boolean(busyId)} className={`${btn} hover:text-red-400`}>
                       Remove
                     </button>
-                    <span className="text-xs text-muted">Look at the Page first: the post may already be on it.</span>
+                    <span className="text-xs text-muted">{posted?.look}</span>
                   </div>
                 </>
               )}

@@ -54,7 +54,8 @@ export interface QueueItem {
   postCard?: string | null;
   repostCard?: string | null;
   status: QueueStatus;
-  asset?: string | null;
+  /** The file that goes with the post: a path, or an address. Instagram: a list of public JPEG addresses is a carousel. */
+  asset?: string | string[] | null;
   error?: string;
   createdAt: string;
   postedAt?: string;

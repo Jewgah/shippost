@@ -268,7 +268,8 @@ async function publish(keys, item, kind, buf) {
 }
 
 // --- one Facebook run per project at a time (O_EXCL create, stale after 15 min, pid as owner) ---
-function lock(dir) {
+// Exported for app/scripts/ig-post.mjs, which holds the same kind of lock on its own queue folder.
+export function lock(dir) {
   const file = join(dir, '.lock');
   mkdirSync(dir, { recursive: true });
   try {

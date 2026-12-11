@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(instagram): approved posts publish to the project's Instagram account (2026-12-11)
+
+**Problem:** the Instagram queue could approve a post but never send it: the trigger answered 409 "not built yet".
+
+**Solution:** a new poster, `app/scripts/ig-post.mjs --job <id> [--brand <project id>]`, publishes one queued Instagram item through the Graph API with that project's own `~/.shippost/keys/<project>/instagram.json` `{igUserId, accessToken}` (never `facebook.json`). It reads `content_publishing_limit` first and stops when the day's quota is used, makes the container (an image from one public https JPEG address, a carousel from a list of them, a Reel from a local `.mp4` sent through the resumable upload to rupload.facebook.com), reads `status_code` until FINISHED (a bounded number of reads, `SHIPPOST_IG_POLL_MS` between them), publishes once with `media_publish`, and reads the post's `permalink`. A local or non-JPEG image is refused before any request. A caption over 2,200 characters is cut with its closing hashtags kept at the end. Before the publish step every error sends the item back to the queue (nothing can be public yet); ERROR or EXPIRED, or a 5xx or timeout on the publish, marks it failed with "check the account before retrying". A posted item gets its link and one ledger line (kind image, carousel or video). POST /api/queue `trigger` and `requeue`, and the dead-run settle, now cover Instagram with its own lock; the board shows the Post button (only when the post has a file Instagram can take) and the Sent list on the Instagram tab. README: the Instagram part of "Facebook and Instagram posting".
+
+**Not built:** an image host (images need a public JPEG address written into the queue item by hand until one exists), a Check button for Instagram on the Projects page. `fb-post.mjs` only gained an `export` on its lock helper, shared with the new poster.
+
 ## feat(facebook): approved posts publish to the project's Facebook Page (2026-12-11)
 
 **Problem:** the Facebook queue could approve a post but never send it: the trigger always answered 409.
