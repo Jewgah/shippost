@@ -206,7 +206,7 @@ export function listQueue(channel: QueueChannel = "linkedin", brandId?: string):
 }
 
 /**
- * True when any of a non-default brand's queues (all five socials, lib/brands.ts) holds an item
+ * True when any of a non-default brand's queues (every social, lib/brands.ts ACCOUNT_CHANNELS) holds an item
  * still waiting (queued) or going out (posting).
  */
 export function brandHasQueued(brandId: string): boolean {

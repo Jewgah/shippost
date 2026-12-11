@@ -95,7 +95,7 @@ export async function POST(req: Request) {
       ...process.env,
       SHIPPOST_STAMP: date,
       ...(channel !== "linkedin" ? { SHIPPOST_CHANNEL: channel } : {}),
-      // Facebook, Instagram, Reddit: the text rules of lib/channelRules.ts, so the drafts are written to them.
+      // Facebook, Instagram, Reddit, TikTok: the text rules of lib/channelRules.ts, so the drafts are written to them.
       ...(isQueueChannel(channel) ? { SHIPPOST_CHANNEL_RULES: rulesPrompt(channel) } : {}),
       SHIPPOST_COMPANY_MODE: readSettings().companyMode ? "1" : "0",
       ...(direction ? { SHIPPOST_FOCUS: direction } : {}),

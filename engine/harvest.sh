@@ -16,9 +16,9 @@ RECENT_POSTS="$BOOST_DIR/$CFG_RECENT_POSTS_FILE"
 CHANNEL="${SHIPPOST_CHANNEL:-linkedin}"
 X_DIR="$BOOST_DIR/x"
 # The folder whose drafts and rejects this run reads instead of LinkedIn's: another project's
-# (SHIPPOST_BRAND_DIR, app/lib/brands.ts), or Facebook / Instagram / Reddit's own subfolder.
+# (SHIPPOST_BRAND_DIR, app/lib/brands.ts), or the own subfolder of Facebook, Instagram, Reddit or TikTok.
 OWN_DIR="${SHIPPOST_BRAND_DIR:-}"
-case "$CHANNEL" in facebook|instagram|reddit) [ -z "$OWN_DIR" ] && OWN_DIR="$BOOST_DIR/$CHANNEL" ;; esac
+case "$CHANNEL" in facebook|instagram|reddit|tiktok) [ -z "$OWN_DIR" ] && OWN_DIR="$BOOST_DIR/$CHANNEL" ;; esac
 VOICE_SAMPLE="$BOOST_DIR/$CFG_VOICE_SAMPLE_FILE"
 
 mkdir -p "$BOOST_DIR"

@@ -178,8 +178,8 @@ function seed() {
       },
       { id: "main", name: "Main Co", kind: "portfolio", siteUrl: "https://example.com", repos: [], accounts: { x: { handle: "main_x", created: true }, reddit: { username: "acme_author", created: true } } },
       { id: "dadco", name: "Dad Co", kind: "product", siteUrl: "https://dadco.example.com", repos: [], managedBy: "father", accounts: { facebook: { url: "https://www.facebook.com/dadco", created: true } } },
-      { id: "beta", name: "Beta", kind: "product", siteUrl: "https://beta.example.com", repos: [], accounts: { linkedin: all, x: all, facebook: all, instagram: all, reddit: all } },
-      { id: "gamma", name: "Gamma", kind: "product", siteUrl: "https://gamma.example.com", repos: [], accounts: { linkedin: all, x: all, facebook: all, instagram: all, reddit: all } },
+      { id: "beta", name: "Beta", kind: "product", siteUrl: "https://beta.example.com", repos: [], accounts: { linkedin: all, x: all, facebook: all, instagram: all, reddit: all, tiktok: all } },
+      { id: "gamma", name: "Gamma", kind: "product", siteUrl: "https://gamma.example.com", repos: [], accounts: { linkedin: all, x: all, facebook: all, instagram: all, reddit: all, tiktok: all } },
     ],
   });
   const at = Date.now();
@@ -277,12 +277,12 @@ describe("SP-DASH Projects page", () => {
     expect(nGamma).not.toMatch(/creat|connect/i);
 
     // Counts: plugged = keys connected.
-    expect(text(card("acme")), "SPDASH-COUNT: acme header").toMatch(/\b2 of 5 plugged/i);
-    expect(text(card("beta"))).toMatch(/\b3 of 5 plugged/i);
-    expect(text(card("gamma"))).toMatch(/\b5 of 5 plugged/i);
-    expect(text(card("dadco"))).toMatch(/\b0 of 5 plugged/i);
+    expect(text(card("acme")), "SPDASH-COUNT: acme header").toMatch(/\b2 of 6 plugged/i);
+    expect(text(card("beta"))).toMatch(/\b4 of 6 plugged/i);
+    expect(text(card("gamma"))).toMatch(/\b6 of 6 plugged/i);
+    expect(text(card("dadco"))).toMatch(/\b0 of 6 plugged/i);
     const head = text(html.slice(0, html.indexOf('data-project="')));
-    expect(head, "SPDASH-COUNT: the page header totals every project").toMatch(/\b11 of 25\b/);
+    expect(head, "SPDASH-COUNT: the page header totals every project").toMatch(/\b13 of 30\b/);
 
     // A managed project: marked, no action control. The editable cards do have one (positive control).
     const dad = card("dadco");
@@ -301,7 +301,7 @@ describe("SP-DASH Projects page", () => {
       expect(checks(line(cs[0].html, s)), `SPDASH-EMPTY: ${s}`).toEqual([false, false, false]);
       expect(text(line(cs[0].html, s))).toMatch(/no account yet/i);
     }
-    expect(text(cs[0].html)).toMatch(/\b0 of 5 plugged/i);
+    expect(text(cs[0].html)).toMatch(/\b0 of 6 plugged/i);
     expect(text(cs[0].html)).toMatch(/no ad account/i);
     const n = nextStep(cs[0].html);
     expect(n, "SPDASH-EMPTY: the first missing account is LinkedIn").toMatch(/creat/i);

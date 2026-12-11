@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { blockCrossSite, refuseManagedBrand, refuseNotPlannedBrand } from "@/lib/guard";
 import { accountsView, getBrand, isAccountChannel, isBrandId, keysPresent, type AccountChannel } from "@/lib/brands";
-import { CHANNEL_LABEL } from "@/lib/channelMeta";
+import { CHANNEL_LABEL, isHandPosted } from "@/lib/channelMeta";
 import { assistMessage, isAssistJob, jobNeedsChannel, ASSIST_JOBS } from "@/lib/assist";
 import { acquireAssistLock, assistDir, assistLockFile, releaseAssistLock } from "@/lib/assistLock";
 import { loadConfig } from "@/lib/config";
@@ -74,6 +74,7 @@ export async function POST(req: Request) {
     const label = CHANNEL_LABEL[ch];
     // Same rule as the card (lib/dashboard.ts lineOf): any status but missing is an account.
     if (job === "create-account" && (view.status !== "missing" || view.sharedFrom)) return bad(`${label} already has an account for ${brand.name}`, 409);
+    if (job === "connect-keys" && isHandPosted(ch)) return bad(`${label} is posted by hand: there are no keys to connect`, 409);
     if (job === "connect-keys" && view.status === "missing") return bad(`${label} has no account yet for ${brand.name}: create it first`, 409);
     if (job === "connect-keys" && keysPresent(view.status)) return bad(`${label} already has a keys file for ${brand.name}`, 409);
     channel = ch;

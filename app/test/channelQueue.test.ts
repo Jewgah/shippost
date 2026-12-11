@@ -111,8 +111,8 @@ describe("/api/queue add and list", () => {
     expect((await POST(post({ date: DRAFT, option: 1, text: "A post." }, {}, "?channel=reddit"))).status).toBe(200);
     expect(files(queueDir("reddit"))).toHaveLength(1);
     expect((await POST(post({ channel: "facebook", date: DRAFT, option: 1, text: "A post." }, {}, "?channel=reddit"))).status).toBe(400);
-    for (const c of ["x", "linkedin", "tiktok"]) expect((await add(c)).status, c).toBe(400);
-    expect((await (await route()).GET(get("?channel=tiktok"))).status).toBe(400);
+    for (const c of ["x", "linkedin", "snapchat"]) expect((await add(c)).status, c).toBe(400);
+    expect((await (await route()).GET(get("?channel=snapchat"))).status).toBe(400);
   });
 
   it("stores the option's topic as the Reddit title", async () => {

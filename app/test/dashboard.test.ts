@@ -12,7 +12,7 @@ import { cardOf, nextStepOf, orderProjects, type DashProject } from "@/lib/dashb
 (globalThis as { React?: typeof React }).React = React;
 // No next/navigation mock on purpose: the page must render with no app router mounted.
 
-const SOCIALS = ["linkedin", "x", "facebook", "instagram", "reddit"];
+const SOCIALS = ["linkedin", "x", "facebook", "instagram", "reddit", "tiktok"];
 const acc = (status: "connected" | "unchecked" | "created" | "missing", extra: Record<string, unknown> = {}) => ({ status, canCheck: false, ...extra });
 const allOf = (status: "connected" | "unchecked" | "created" | "missing") => Object.fromEntries(SOCIALS.map((s) => [s, acc(status)]));
 const project = (over: Partial<DashProject> = {}): DashProject => ({ id: "acme", name: "Acme", isDefault: false, accounts: allOf("missing"), ...over });
@@ -36,7 +36,7 @@ describe("dashboard cards (pure)", () => {
     const created = cardOf(project({ accounts: { ...allOf("connected"), instagram: acc("created") } }), []);
     expect(created.nextStep).toMatch(/connect the Instagram account/);
     const connected = cardOf(project({ accounts: allOf("connected") }), []);
-    expect(connected.plugged).toBe(5);
+    expect(connected.plugged).toBe(6);
     expect(connected.nextStep).toMatch(/send a first post on LinkedIn/);
     const campaigns = [
       { name: "Launch", status: "running" as const, budget: 50, currency: "EUR" },
@@ -55,6 +55,19 @@ describe("dashboard cards (pure)", () => {
     expect(c.plugged).toBe(1);
   });
 
+  it("counts a hand-posted social (TikTok) as plugged once its account exists, never asking to connect it", () => {
+    const tt = (status: "created" | "missing") => cardOf(project({ accounts: { ...allOf("connected"), tiktok: acc(status) } }), []);
+    const created = tt("created");
+    const line = created.lines.find((l) => l.channel === "tiktok")!;
+    expect([line.created, line.connected, line.handPosted]).toEqual([true, true, true]);
+    expect(created.plugged).toBe(6);
+    expect(created.nextStep).toMatch(/send a first post on LinkedIn/);
+    expect(created.lines.filter((l) => l.channel !== "tiktok").every((l) => !l.handPosted)).toBe(true);
+    const missing = tt("missing");
+    expect(missing.plugged).toBe(5);
+    expect(missing.nextStep).toMatch(/create the TikTok account/);
+  });
+
   it("reads a borrowed account from the project that owns it", () => {
     const main = project({ id: "main", name: "Main", isDefault: true, accounts: { ...allOf("missing"), reddit: acc("connected") } });
     const acme = project({ accounts: { ...allOf("missing"), reddit: acc("missing", { sharedFrom: "main" }) } });
@@ -64,15 +77,15 @@ describe("dashboard cards (pure)", () => {
 
   it("SP-PLAN: a not-planned social keeps its line but leaves the count and the next step", () => {
     const c = cardOf(project({ accounts: { ...allOf("missing"), linkedin: acc("missing", { notPlanned: true }), x: acc("connected") } }), []);
-    expect(c.lines).toHaveLength(5);
+    expect(c.lines).toHaveLength(6);
     expect(c.lines[0].notPlanned).toBe(true);
-    expect([c.plugged, c.total]).toEqual([1, 4]);
+    expect([c.plugged, c.total]).toEqual([1, 5]);
     expect(c.nextStep).toMatch(/create the Facebook account/);
     const managed = cardOf(project({ managedBy: "a partner", accounts: { ...allOf("connected"), linkedin: acc("missing", { notPlanned: true }), x: acc("missing") } }), []);
     expect(managed.nextStep).toBe("Next, for a partner: create the X account.");
     const none = cardOf(project({ accounts: allOf("connected") }), []);
     expect(none.lines.some((l) => "notPlanned" in l), "nothing marked: lines as before").toBe(false);
-    expect(none.total).toBe(5);
+    expect(none.total).toBe(6);
     const nothing = cardOf(project({ accounts: Object.fromEntries(SOCIALS.map((s) => [s, acc("missing", { notPlanned: true })])) }), []);
     expect([nothing.plugged, nothing.total]).toEqual([0, 0]);
     expect(nothing.nextStep).toMatch(/No social is planned/);
@@ -214,7 +227,7 @@ describe("the /projects page", () => {
     expect([...fb.matchAll(/aria-checked="(true|false)"/g)].map((m) => m[1])).toEqual(["true", "false", "false"]);
     expect(fb).toContain("no post yet");
     expect(card("main")).toContain('href="/settings#acc-main-linkedin"');
-    expect(html).toContain("0 of 15 plugged");
+    expect(html).toContain("0 of 18 plugged");
   });
 
   it("with no brands.json shows the main project only, next step create LinkedIn, and writes nothing", async () => {

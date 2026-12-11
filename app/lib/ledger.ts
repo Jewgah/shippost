@@ -11,6 +11,7 @@
 //  - linkedin-post.mjs, when a run ends posted with no error (an error means half posted: it is
 //    rolled back, the same rule as GET /api/linkedin);
 //  - POST /api/pick ("I posted this", any channel): a hand line, no post id, cost null;
+//  - POST /api/queue {channel: "tiktok", action: "posted", url}: a hand line with the address, kind video;
 //  - the backfill (backfillLines), from the posted LinkedIn and X queue items, on /activity.
 // A line never makes a post fail: appendLedger never throws.
 import fs from "node:fs";

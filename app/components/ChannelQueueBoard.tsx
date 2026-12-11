@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { CHANNEL_LABEL, draftHref, type QueueOnlyChannel } from "@/lib/channelMeta";
+import { CHANNEL_LABEL, TIKTOK_UPLOAD_URL, draftHref, type QueueOnlyChannel } from "@/lib/channelMeta";
 import { TEXT_RULES } from "@/lib/channelRules";
 
 type Item = {
@@ -14,6 +14,8 @@ type Item = {
   status: "queued" | "posting" | "posted" | "failed";
   approved?: boolean;
   media: boolean;
+  /** The author's own video (`_Video:_`), an absolute path on this machine. */
+  attachVideo?: string;
   error?: string;
 };
 type Queue = { items: Item[]; hasKeys: boolean };
@@ -27,6 +29,13 @@ const btn =
  * either way approved posts wait.
  */
 export function ConnectionLine({ channel, hasKeys }: { channel: QueueOnlyChannel; hasKeys: boolean }) {
+  // TikTok is posted by hand: there are no keys to connect, so no Settings link.
+  if (channel === "tiktok")
+    return (
+      <p role="status" className="rounded-lg border border-border bg-surface/60 px-3 py-2 text-sm text-muted">
+        Posted by hand: approve a post, use Post by hand to open TikTok&apos;s upload page, then Mark as posted with the post&apos;s address. Nothing is uploaded by shippost.
+      </p>
+    );
   return (
     <p role="status" className="rounded-lg border border-border bg-surface/60 px-3 py-2 text-sm text-muted">
       {hasKeys ? `Keys found: posting to ${CHANNEL_LABEL[channel]} is not built yet, approved posts wait in the queue.` : "Not connected: approved posts wait in the queue."}{" "}
@@ -37,8 +46,9 @@ export function ConnectionLine({ channel, hasKeys }: { channel: QueueOnlyChannel
   );
 }
 
-// The Facebook / Instagram / Reddit queue (POST /api/queue). Items are approved here and wait:
-// there is no poster for these channels yet, so this board has no Post button.
+// The Facebook / Instagram / Reddit / TikTok queue (POST /api/queue). Items are approved here and
+// wait: there is no poster for these channels, so this board has no Post button. TikTok's approved
+// items get "Post by hand" instead (HandPost below): the app copies, links and records, never uploads.
 export default function ChannelQueueBoard({
   channel,
   pollMs = 3_000,
@@ -112,7 +122,9 @@ export default function ChannelQueueBoard({
             {i.title && <div className="text-xs text-muted">Title for now: the option&apos;s topic (a real title field comes with Reddit posting)</div>}
             <div className="text-xs text-muted">
               {i.approved ? "Approved, waiting to be posted" : "Not approved yet"}
-              {TEXT_RULES[channel].mediaRequired && !i.media && ` · ${label} needs an image or a video: add a _Video:_ line with an .mp4 path to the option in its draft, then Approve`}
+              {TEXT_RULES[channel].mediaRequired &&
+                !i.media &&
+                ` · ${label} needs ${TEXT_RULES[channel].videoOnly ? "a video" : "an image or a video"}: add a _Video:_ line with an .mp4 path to the option in its draft, then Approve`}
             </div>
           </div>
           <p className="line-clamp-3 whitespace-pre-line text-sm text-fg/90">{i.text}</p>
@@ -133,6 +145,7 @@ export default function ChannelQueueBoard({
               Open the draft
             </Link>
           </div>
+          {channel === "tiktok" && i.approved && <HandPost item={i} busy={Boolean(busyId)} onPosted={(url) => send(i.id, { action: "posted", url })} />}
           {errs[i.id] && (
             <p role="alert" className="text-xs text-red-400">
               {errs[i.id]}
@@ -140,6 +153,82 @@ export default function ChannelQueueBoard({
           )}
         </section>
       ))}
+    </div>
+  );
+}
+
+const primary =
+  "inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-accent bg-accent/15 px-5 py-2 text-sm font-semibold text-accent transition duration-200 hover:bg-accent/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-50";
+
+/**
+ * TikTok, by hand. "Post by hand" is a link to TikTok's upload page (new tab); its click also copies
+ * the caption. Below it, always shown so a reload loses nothing: Copy caption again (Copy path
+ * overwrites the clipboard), the video's full path with a Copy control (a browser page cannot reveal
+ * a file in Finder), and "Mark as posted", which asks for the post's address. No upload here.
+ */
+function HandPost({ item, busy, onPosted }: { item: Item; busy: boolean; onPosted: (url: string) => void }) {
+  const [note, setNote] = useState("");
+  const [url, setUrl] = useState("");
+  const copy = async (text: string, done: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setNote(done);
+    } catch {
+      setNote("Copy did not work here: select the text and copy it by hand.");
+    }
+  };
+  return (
+    <div className="space-y-3 rounded-xl border border-border bg-bg/40 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <a href={TIKTOK_UPLOAD_URL} target="_blank" rel="noopener noreferrer" onClick={() => copy(item.text, "Caption copied. Paste it on TikTok's upload page.")} className={primary}>
+          Post by hand
+        </a>
+        <button type="button" onClick={() => copy(item.text, "Caption copied.")} className={btn}>
+          Copy caption
+        </button>
+        <span className="text-xs text-muted">Post by hand copies the caption and opens TikTok&apos;s upload page in a new tab.</span>
+      </div>
+      {note && (
+        <p role="status" className="text-xs text-muted">
+          {note}
+        </p>
+      )}
+      <div className="space-y-1">
+        <div className="text-xs text-muted">The video to upload</div>
+        {item.attachVideo ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <code className="min-w-0 max-w-full break-all rounded bg-surface px-2 py-1 text-xs text-fg">{item.attachVideo}</code>
+            <button type="button" onClick={() => copy(item.attachVideo!, "Video path copied: in the upload dialog, press Cmd+Shift+G and paste it.")} className={btn}>
+              Copy path
+            </button>
+          </div>
+        ) : (
+          <p className="text-xs text-muted">The video is a candidate of this post: find it in the queue&apos;s visuals folder.</p>
+        )}
+      </div>
+      <form
+        className="flex flex-wrap items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (url.trim()) onPosted(url.trim());
+        }}
+      >
+        <label className="min-w-0 flex-1 basis-56 space-y-1">
+          <span className="block text-xs text-muted">Address of the TikTok post</span>
+          <input
+            type="url"
+            required
+            inputMode="url"
+            placeholder="https://www.tiktok.com/@acme/video/..."
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            className="min-h-[44px] w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          />
+        </label>
+        <button type="submit" disabled={busy || !url.trim()} className={primary}>
+          Mark as posted
+        </button>
+      </form>
     </div>
   );
 }

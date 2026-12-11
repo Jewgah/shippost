@@ -43,7 +43,7 @@ export function channelPaths(channel: Channel = "linkedin", brandId?: string): C
       result: path.join(resolved.draftsDir, ".last_generate.json"),
     };
   }
-  if (!isChannel(channel)) throw new Error("invalid channel"); // a folder name: only the five known ones
+  if (!isChannel(channel)) throw new Error("invalid channel"); // a folder name: only the known channels
   const dir = isDefaultBrand(brandId) ? path.join(resolved.draftsDir, channel) : path.join(resolved.draftsDir, "brands", brandId as string, channel);
   return {
     dir,

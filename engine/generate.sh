@@ -19,13 +19,13 @@ FORCE=0
 case "${1:-}" in --force|-f) FORCE=1 ;; esac
 [ "${SHIPPOST_FORCE:-0}" = "1" ] && FORCE=1
 
-# SHIPPOST_CHANNEL=x (or facebook, instagram, reddit): everything this run owns (drafts, picks, run
+# SHIPPOST_CHANNEL=x (or facebook, instagram, reddit, tiktok): everything this run owns (drafts, picks, run
 # log, result) lives in that channel's subfolder of the drafts dir, so the LinkedIn side never sees
 # it. Unset = LinkedIn, as ever. Any other value is LinkedIn, as before.
 CHANNEL="${SHIPPOST_CHANNEL:-linkedin}"
 BOOST_DIR="$CFG_OUTPUT_DIR"
 case "$CHANNEL" in
-  x|facebook|instagram|reddit) BOOST_DIR="$CFG_OUTPUT_DIR/$CHANNEL" ;;
+  x|facebook|instagram|reddit|tiktok) BOOST_DIR="$CFG_OUTPUT_DIR/$CHANNEL" ;;
   *) CHANNEL=linkedin ;;
 esac
 # SHIPPOST_BRAND_DIR: a project other than the main one (app/lib/brands.ts) owns this run's folder,
@@ -112,7 +112,7 @@ fi
 # Posting mode (personal-only is the default; company mode is opt-in in Settings).
 if [ "$CHANNEL" = "x" ]; then
   : # X has no company/personal split: SKILL-x.md fully specifies the format
-elif [ "$CHANNEL" = "facebook" ] || [ "$CHANNEL" = "instagram" ] || [ "$CHANNEL" = "reddit" ]; then
+elif [ "$CHANNEL" = "facebook" ] || [ "$CHANNEL" = "instagram" ] || [ "$CHANNEL" = "reddit" ] || [ "$CHANNEL" = "tiktok" ]; then
   # The LinkedIn pipeline's format, one post per option, written to the channel's own rules
   # (SHIPPOST_CHANNEL_RULES: the app's text-rules table, app/lib/channelRules.ts).
   PROMPT="$PROMPT  Channel: $CHANNEL, NOT LinkedIn. Write each option as ONE post for $CHANNEL, in that platform's native style. Put that single post under '**A. Company post**' and OMIT section B entirely. Everything else (header, '**C. First comment**' when the option has a link, _Why it works:_, _Suggested visuals:_) stays as specified. Rules: ${SHIPPOST_CHANNEL_RULES:-keep it short}"
@@ -165,7 +165,7 @@ count_waiting() {
 success_message() {
   local msg="5 drafts ready, open the shippost app and pick one"
   [ "$CHANNEL" = "x" ] && msg="5 X drafts ready, open the shippost app and pick one"
-  case "$CHANNEL" in facebook|instagram|reddit) msg="5 $CHANNEL drafts ready, open the shippost app and pick one" ;; esac
+  case "$CHANNEL" in facebook|instagram|reddit|tiktok) msg="5 $CHANNEL drafts ready, open the shippost app and pick one" ;; esac
   [ -f "$PICKS" ] || { printf '%s' "$msg"; return; }
   local newest last_epoch last_date days waiting
   newest="$(jq -R 'fromjson? | select(type == "object" and (.ts | type) == "string" and (.date | type) == "string")

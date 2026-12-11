@@ -166,8 +166,8 @@ async function seed() {
     default: "main",
     brands: [
       { id: "main", name: "Main Co", kind: "portfolio", siteUrl: "https://example.com", repos: [], accounts: { x: { handle: "main_x", created: true } } },
-      { id: "acme", name: "Acme", kind: "product", siteUrl: "https://acme.example.com", repos: [], accounts: { x: c, facebook: c, instagram: c, reddit: c } },
-      { id: "beta", name: "Beta", kind: "product", siteUrl: "https://beta.example.com", repos: [], accounts: { linkedin: c, x: c, facebook: c } },
+      { id: "acme", name: "Acme", kind: "product", siteUrl: "https://acme.example.com", repos: [], accounts: { x: c, facebook: c, instagram: c, reddit: c, tiktok: c } },
+      { id: "beta", name: "Beta", kind: "product", siteUrl: "https://beta.example.com", repos: [], accounts: { linkedin: c, x: c, facebook: c, tiktok: c } },
       { id: "dadco", name: "Dad Co", kind: "product", siteUrl: "https://dadco.example.com", repos: [], accounts: { facebook: c } },
     ],
   });
@@ -204,7 +204,7 @@ describe("SP-PLAN Projects page", () => {
       expect(checks(line(card("main"), s)), `SPPLAN-UNMARKED: main/${s} keeps its three checks`).toHaveLength(3);
       expect(text(line(card("main"), s)), `main/${s}`).not.toMatch(/not planned/i);
     }
-    expect(plugged(card("main")), "SPPLAN-UNMARKED: main counts five socials").toMatch(/\b1 of 5 plugged/i);
+    expect(plugged(card("main")), "SPPLAN-UNMARKED: main counts five socials").toMatch(/\b1 of 6 plugged/i);
 
     // The not-planned lines.
     for (const [id, s] of [["acme", "linkedin"], ["beta", "instagram"], ["beta", "reddit"], ["dadco", "linkedin"]] as const) {
@@ -227,11 +227,11 @@ describe("SP-PLAN Projects page", () => {
     expect(/<(button|form|select|textarea)\b/.test(dad) || /role="button"/.test(dad), "SPPLAN-MANAGED: a managed card has no button").toBe(false);
 
     // Counts: m shrinks, and the page total.
-    expect(plugged(card("acme")), "SPPLAN-COUNT: acme counts its four planned socials").toMatch(/\b1 of 4 plugged/i);
-    expect(plugged(card("beta")), "SPPLAN-COUNT: beta counts its three planned socials").toMatch(/\b3 of 3 plugged/i);
-    expect(plugged(card("dadco")), "SPPLAN-COUNT: dadco").toMatch(/\b0 of 4 plugged/i);
+    expect(plugged(card("acme")), "SPPLAN-COUNT: acme counts its four planned socials").toMatch(/\b2 of 5 plugged/i);
+    expect(plugged(card("beta")), "SPPLAN-COUNT: beta counts its three planned socials").toMatch(/\b4 of 4 plugged/i);
+    expect(plugged(card("dadco")), "SPPLAN-COUNT: dadco").toMatch(/\b0 of 5 plugged/i);
     const head = text(html.slice(0, html.indexOf('data-project="')));
-    expect(head, "SPPLAN-COUNT: the page total leaves the not-planned socials out").toMatch(/\b5 of 16\b/);
+    expect(head, "SPPLAN-COUNT: the page total leaves the not-planned socials out").toMatch(/\b7 of 20\b/);
 
     // Next step: never a not-planned social.
     const nAcme = nextStep(card("acme"));

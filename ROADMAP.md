@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(tiktok): a TikTok tab and an account line per project, posted by hand (2026-12-11)
+
+**Problem:** Every project the author runs is getting a TikTok account, but shippost knew five socials only: no TikTok drafts, queue, account line, Projects line or ledger line.
+
+**Solution:** `tiktok` joins the channel lists (`CHANNELS`, `QUEUE_CHANNELS`, `ACCOUNT_CHANNELS`, the All accounts and project forms, the assist order, the engine's channel cases, the smoke tab list), so drafts, generate, edit, the generic queue, the registry, the Projects page ("n of 6") and Activity pick it up. Its text rules row: 2,200 characters counted in UTF-16 units (TikTok's Content Posting API reference, read 2026-12-11), a video required (an image does not count). It is posted by hand: an approved TikTok item gets **Post by hand** (copies the caption, opens TikTok's upload page in a new tab, shows the video's path with a copy button) and **Mark as posted**, a new `posted` action on `/api/queue` that takes the post's http(s) address, marks the item posted and writes one ledger line (kind `video`). The app makes no request to TikTok and starts no process. The upload page address is ASSUMED (no readable TikTok help page prints it).
+
+**Files changed:** `app/lib/{channelMeta,channelRules,brands,assist,channel,ledger,linkedinQueue}.ts`, `app/app/api/queue/route.ts`, `app/app/api/generate/route.ts`, `app/app/tiktok/`, `app/components/{ChannelQueueBoard,AccountsTable,BrandsPanel,TopBar}.tsx`, `app/scripts/smoke.mjs`, `engine/{generate,edit,harvest}.sh`, tests, `README.md`.
+
 ## feat(activity): a ledger of every post sent, and an Activity page with what each project spent (2026-12-11)
 
 **Problem:** Nothing recorded which posts went out, from which project and account, or what they cost: the Projects page's "post sent" check could never be ticked, and X's pay-per-post spend was invisible.

@@ -296,7 +296,7 @@ export default function TopBar({
             <div hidden={!onX}>
               <XQueueBoard key={`x-${brand}`} pollMs={queueOpen && onX ? 3_000 : 15_000} onCount={setQueuedX} />
             </div>
-            {/* Facebook, Instagram, Reddit: only the current channel's board is mounted (keyed, so a switch reloads it). */}
+            {/* Facebook, Instagram, Reddit, TikTok: only the current channel's board is mounted (keyed, so a switch reloads it). */}
             {isQueueChannel(cur) && (
               <ChannelQueueBoard key={`${cur}-${brand}`} channel={cur} pollMs={queueOpen ? 3_000 : 15_000} onCount={setQueuedOther} />
             )}

@@ -111,6 +111,7 @@ const PAGES = [
   { path: "/facebook", tab: true, widgets: [] },
   { path: "/instagram", tab: true, widgets: [] },
   { path: "/reddit", tab: true, widgets: [] },
+  { path: "/tiktok", tab: true, widgets: [] },
 ];
 
 // POST /api/replies {action:"load"} is what the replies board fires by itself when no thread is stored.

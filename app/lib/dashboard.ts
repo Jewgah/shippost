@@ -3,7 +3,7 @@
 // a box can only be checked when the registry's status says so: nothing on a card is typed by hand
 // except the campaigns, which are listed as stored.
 
-import { CHANNELS, CHANNEL_LABEL } from "./channelMeta";
+import { CHANNELS, CHANNEL_LABEL, isHandPosted } from "./channelMeta";
 
 /** One line per posting channel (lib/channelMeta.ts): a channel added there (TikTok) gets its line. */
 export const DASH_SOCIALS: { id: string; label: string }[] = CHANNELS.map((c) => ({ id: c, label: CHANNEL_LABEL[c] }));
@@ -47,6 +47,8 @@ export interface DashLine {
   sharedFrom?: { id: string; name?: string };
   /** The project will never have this social: left out of the count and of the next step. */
   notPlanned?: true;
+  /** Posted by hand (TikTok): no keys, so `connected` is "the account exists". */
+  handPosted?: true;
 }
 
 export interface DashCard {
@@ -67,7 +69,9 @@ export function lineOf(p: DashProject, social: { id: string; label: string }, al
   const own = p.accounts[social.id] ?? { status: "missing" as const, canCheck: false };
   const src = own.sharedFrom ? all.find((o) => o.id === own.sharedFrom && o.id !== p.id) : undefined;
   const a = src?.accounts[social.id] ?? own;
-  const connected = a.status === "connected" || (a.status === "unchecked" && !a.canCheck);
+  // A social posted by hand never has keys: once its account exists, there is nothing left to connect.
+  const hand = isHandPosted(social.id);
+  const connected = a.status === "connected" || (a.status === "unchecked" && !a.canCheck) || (hand && a.status !== "missing");
   return {
     channel: social.id,
     label: social.label,
@@ -78,6 +82,7 @@ export function lineOf(p: DashProject, social: { id: string; label: string }, al
     ...(own.sharedFrom ? { sharedFrom: src ? { id: src.id, name: src.name } : { id: own.sharedFrom } } : {}),
     // The project's own plan, never the lending project's.
     ...(own.notPlanned ? { notPlanned: true as const } : {}),
+    ...(hand ? { handPosted: true as const } : {}),
   };
 }
 

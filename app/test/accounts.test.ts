@@ -160,7 +160,7 @@ describe("PATCH /api/brands {id, channel, account}", () => {
     const before = bytes();
     const cases: [unknown, number, Record<string, string>?][] = [
       [{ id: "nope", channel: "x", account: { handle: "a" } }, 404],
-      [{ id: "acme", channel: "tiktok", account: { handle: "a" } }, 400],
+      [{ id: "acme", channel: "snapchat", account: { handle: "a" } }, 400],
       [{ id: "acme", channel: "x", account: { url: "ftp://example.com" } }, 400],
       [{ id: "acme", channel: "x", account: { url: "javascript:alert(1)" } }, 400],
       [{ id: "acme", channel: "x", account: { url: "example.com" } }, 400],

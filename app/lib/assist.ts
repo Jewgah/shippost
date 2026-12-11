@@ -15,7 +15,7 @@ export const jobNeedsChannel = (job: AssistJob): boolean => job !== "campaign";
 
 /** The account fields a message may quote, in this order. Never keysFile: its value is a path the session derives itself. */
 const SHOWN_FIELDS = ["handle", "pageId", "instagramId", "username", "url", "loginEmail"] as const;
-const ORDER: AccountChannel[] = ["linkedin", "x", "facebook", "instagram", "reddit"];
+const ORDER: AccountChannel[] = ["linkedin", "x", "facebook", "instagram", "reddit", "tiktok"];
 
 /** One line of text: a newline in a registry value cannot fake a new rule in the message. */
 const flat = (v: string): string => v.replace(/[\r\n\u2028\u2029]+/g, " ").trim();

@@ -35,7 +35,7 @@ export type BrandKind = (typeof BRAND_KINDS)[number];
 export const isBrandKind = (v: unknown): v is BrandKind => typeof v === "string" && (BRAND_KINDS as readonly string[]).includes(v);
 
 /** Every social a brand can hold an account on. Wider than `Channel` (lib/channel.ts) on purpose. */
-export const ACCOUNT_CHANNELS = ["linkedin", "x", "facebook", "instagram", "reddit"] as const;
+export const ACCOUNT_CHANNELS = ["linkedin", "x", "facebook", "instagram", "reddit", "tiktok"] as const;
 export type AccountChannel = (typeof ACCOUNT_CHANNELS)[number];
 export const isAccountChannel = (v: unknown): v is AccountChannel =>
   typeof v === "string" && (ACCOUNT_CHANNELS as readonly string[]).includes(v);

@@ -142,7 +142,7 @@ describe("the new channels' drafts", () => {
     });
     const reads = [await readOne(IDS.facebook, "facebook"), await readOne(IDS.instagram, "instagram"), await readOne(IDS.facebook, "reddit")];
     expect(reads, "TABS-DRAFTS: a draft is read through its own channel only").toEqual([200, 200, 404]);
-    expect((await listIds("tiktok")).status, "an unknown channel stays a 400").toBe(400);
+    expect((await listIds("snapchat")).status, "an unknown channel stays a 400").toBe(400);
   });
 
   it("another project keeps its new-channel drafts in its own folder, apart from the main project's", async () => {

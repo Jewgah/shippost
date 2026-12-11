@@ -40,6 +40,7 @@ const SOCIALS: { id: string; label: string }[] = [
   { id: "facebook", label: "Facebook" },
   { id: "instagram", label: "Instagram" },
   { id: "reddit", label: "Reddit" },
+  { id: "tiktok", label: "TikTok" },
 ];
 const KINDS = [
   { id: "portfolio", label: "Portfolio: what you built, across all postable repos" },
@@ -64,6 +65,7 @@ function connectSteps(social: string, a: Account, isDefault: boolean): string {
     return `Create an app on developer.x.com with Read and write access, generate its API key and secret and an access token and secret, then save them in ${a.keysFile} as {"apiKey", "apiSecret", "accessToken", "accessSecret"} (chmod 600) and click Check.`;
   if (social === "linkedin" && isDefault)
     return "This project posts through your LinkedIn browser session: open the queue in the top bar and use Connect LinkedIn there.";
+  if (social === "tiktok") return "TikTok is posted by hand: approve a post in the TikTok queue, use Post by hand, then Mark as posted. There are no keys to connect.";
   return `Posting to ${SOCIALS.find((s) => s.id === social)?.label ?? social} for this project arrives with its poster. Its keys will go in ${a.keysFile}.`;
 }
 

@@ -2,26 +2,32 @@ import { NextResponse } from "next/server";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { brandArg, brandFromRequest, keysFileFor } from "@/lib/brands";
+import { brandArg, brandFromRequest, getBrand, httpUrl, keysFileFor } from "@/lib/brands";
 import { blockCrossSite, refuseManaged, refuseNotPlanned } from "@/lib/guard";
 import { isDraftId } from "@/lib/draftId";
 import { parseDraft } from "@/lib/draftParser";
 import { channelDir } from "@/lib/channel";
 import { CHANNEL_LABEL, isQueueChannel, type QueueOnlyChannel } from "@/lib/channelMeta";
-import { mediaProblem, textProblem, titleProblem } from "@/lib/channelRules";
-import { attachVideoError, imagesFor, isQueueId, itemPath, listQueue, readItem, writeItem, type QueueItem } from "@/lib/linkedinQueue";
+import { TEXT_RULES, mediaProblem, textProblem, titleProblem } from "@/lib/channelRules";
+import { loadConfig } from "@/lib/config";
+import { accountName, appendLedger } from "@/lib/ledger";
+import { recordPick } from "@/lib/voice";
+import { ATTACHED, VIDEO, attachVideoError, imagesFor, isQueueId, itemPath, listQueue, readItem, writeItem, type QueueItem } from "@/lib/linkedinQueue";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// The one queue for the channels that have no poster yet: Facebook, Instagram and Reddit
+// The one queue for the channels that have no poster: Facebook, Instagram, Reddit and TikTok
 // (lib/channelMeta.ts QUEUE_CHANNELS). LinkedIn and X keep /api/linkedin and /api/x-queue.
 // Items live in `<channel dir>/.queue/` of the selected project (the `shippost-brand` cookie).
 // Nothing here posts and nothing here starts a process:
 //  - GET ?channel=c lists the items and whether the project has a keys file for c (never its content);
 //  - POST {channel, date, option, text} adds a "queued" item from that channel's own draft;
 //  - POST {channel, action: "approve", id, approved?} approves (or un-approves) a queued item;
-//  - POST {channel, action: "trigger", id} is refused: nothing is posted on these channels yet;
+//  - POST {channel, action: "trigger", id} is refused: nothing is posted on these channels by the app;
+//  - POST {channel: "tiktok", action: "posted", id, url} records an approved TikTok item the author
+//    posted by hand (Post by hand on the board): the item becomes "posted" and the ledger gets ONE
+//    line (lib/ledger.ts appendLedger). Nothing is uploaded: no request leaves the server;
 //  - every POST is refused (409) for a project with `managedBy` set: tracked here, never posted from here;
 //  - every POST but an un-approve is refused (409) on a social the project marked not planned (lib/guard.ts refuseNotPlanned);
 //  - DELETE ?channel=c&id= removes a queued or failed item.
@@ -35,17 +41,21 @@ function channelOf(req: Request, body?: Record<string, unknown>): QueueOnlyChann
   const b = body?.channel;
   if (q !== null && b !== undefined && b !== q) return bad("the channel in the address and in the body differ");
   const c = b ?? q;
-  return isQueueChannel(c) ? c : bad("unknown channel: one of facebook, instagram, reddit");
+  return isQueueChannel(c) ? c : bad("unknown channel: one of facebook, instagram, reddit, tiktok");
 }
 
 /** A keys file for this project and channel exists. Its content is never read here. */
 const hasKeys = (req: Request, c: QueueOnlyChannel) => fs.existsSync(keysFileFor(brandFromRequest(req), c));
 
-/** An image or a video goes with the post: the one picked, the author's own (`_Video:_`), or a candidate on disk. */
+/**
+ * An image or a video goes with the post: the one picked, the author's own (`_Video:_`), or a
+ * candidate on disk. On a video-only channel (TikTok) an image never counts.
+ */
 function hasMedia(item: QueueItem, c: QueueOnlyChannel, brand?: string): boolean {
-  if (item.asset) return true;
+  const videoOnly = TEXT_RULES[c].videoOnly === true;
+  if (item.asset && (!videoOnly || path.extname(item.asset).toLowerCase() === ".mp4")) return true;
   if (item.attachVideo && attachVideoError(item.attachVideo) === null) return true;
-  return imagesFor(item.id, c, brand).length > 0;
+  return imagesFor(item.id, c, brand).some((v) => !videoOnly || v === VIDEO || v === ATTACHED);
 }
 
 /** One option of this channel's own draft in the project's folder: undefined when the draft is missing, null when the option is. */
@@ -93,6 +103,7 @@ export async function POST(req: Request) {
   const brand = brandArg(req);
   if (b.action === "approve") return approve(b, c, brand);
   if (b.action === "trigger") return trigger(req, b, c, brand);
+  if (b.action === "posted") return posted(req, b, c, brand);
   if (b.action !== undefined) return bad("unknown action");
   return add(b, c, brand);
 }
@@ -162,6 +173,53 @@ function trigger(req: Request, b: Record<string, unknown>, c: QueueOnlyChannel, 
   if (!readItem(b.id, c, brand)) return bad("no such queue item", 404);
   if (!hasKeys(req, c)) return bad(`${CHANNEL_LABEL[c]} is not connected: approved posts wait in the queue`, 409);
   return bad(`posting to ${CHANNEL_LABEL[c]} is not built yet: approved posts wait in the queue`, 409);
+}
+
+const URL_MAX = 2000;
+
+/**
+ * TikTok, posted by hand: the author uploaded the video on TikTok's own page and pastes the post's
+ * address here. Only an approved, still queued item; marking it again adds nothing (409). The
+ * ledger line has no cost, the post's address, kind "video", and as post id the video id read from
+ * the address (`/video/<digits>`, "" when there is none): with an id it replaces an earlier
+ * "I posted this" mark of the same option (lib/ledger.ts collapse) instead of being dropped as its
+ * duplicate. The ledger is written FIRST: when it cannot be, the item stays approved for a retry.
+ * The pick is recorded too, as "I posted this" does, so the tab's cadence and posted badge follow.
+ */
+function posted(req: Request, b: Record<string, unknown>, c: QueueOnlyChannel, brand?: string) {
+  if (c !== "tiktok") return bad(`marking a post as posted by hand is for TikTok only, not ${CHANNEL_LABEL[c]}`);
+  if (!isQueueId(b.id)) return bad("invalid id");
+  const url = typeof b.url === "string" ? b.url.trim() : "";
+  if (!url || url.length > URL_MAX || !httpUrl(url)) return bad("paste the address of the TikTok post (http or https)");
+  const item = readItem(b.id, c, brand);
+  if (!item) return bad("no such queue item", 404);
+  if (item.status === "posted") return bad("this post is already marked as posted", 409);
+  if (item.status !== "queued" || !item.approved) return bad("approve this post before marking it as posted", 409);
+  const at = new Date().toISOString();
+  const project = brandFromRequest(req);
+  const ledger = appendLedger(loadConfig().resolved.draftsDir, {
+    at,
+    brand: project,
+    channel: c,
+    account: accountName(getBrand(project)?.accounts[c]),
+    postId: /\/video\/(\d{1,30})(?:[/?#]|$)/.exec(url)?.[1] ?? "",
+    url,
+    draft: item.draft,
+    option: item.option,
+    kind: "video",
+    cost: null,
+  });
+  if (ledger === "error") return bad("the post could not be recorded in the ledger (see the server log): nothing changed, try again", 500);
+  const next: QueueItem = { ...item, channel: c, status: "posted", postedAt: at, url };
+  writeItem(next, brand);
+  // The post is out and recorded: a picks log that cannot be written is reported, never a failed mark.
+  try {
+    recordPick({ date: item.draft, option: item.option, pillar: item.pillar ?? "", topic: item.topic, companyPost: item.text, channel: c, brand });
+  } catch (e) {
+    console.error(`queue: TikTok post ${item.id} marked posted, but its pick could not be recorded (${(e as Error)?.message ?? e})`);
+  }
+  // "duplicate": this option was already in the ledger (an earlier hand mark with no video id in the address).
+  return NextResponse.json({ ok: true, item: next, ledger });
 }
 
 export async function DELETE(req: Request) {

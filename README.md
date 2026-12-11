@@ -140,7 +140,7 @@ With the app running (`npm run dev`), run this after a UI change and before a pu
 cd app && npm run smoke        # SMOKE_BASE=http://localhost:3030 by default
 ```
 
-It opens a headless Chromium on /, /stats, /replies, /settings, /facebook, /instagram and /reddit
+It opens a headless Chromium on /, /stats, /replies, /settings, /facebook, /instagram, /reddit and /tiktok
 and checks that each page
 answers 200 with no console or uncaught error, that the board has its "Which list" switch (two buttons, or the old dropdown), that
 "Generate media" opens its 3 choices and the marketing-studio submenu lists every video type,
@@ -296,6 +296,8 @@ Every post that goes out adds ONE line to `<draftsDir>/ledger.jsonl` (all projec
 - The LinkedIn poster writes a line when a run ends posted with no error (a half-posted item is rolled
   back, so it never counts). LinkedIn lines carry no cost.
 - **I posted this** (any tab, Reddit included) writes a hand line: no post id, no link, no cost.
+- **Mark as posted** on an approved TikTok item writes a hand line with the post's address and kind
+  `video` (see the TikTok tab below).
 - A failed post writes nothing, and a ledger that cannot be written never fails a post. The same post
   is never counted twice (same social and post id, or, for a hand mark, the same project, draft and option).
 - Opening **Activity** copies the posted items of the LinkedIn and X queues that the ledger lacks (so
@@ -309,14 +311,14 @@ account link exists) and the project's ad ceiling. It reads posts from the ledge
 network. Its limit: only posts sent through shippost, or marked as posted by hand, are counted. A post
 written directly in the social app does not appear, and neither does a hand mark made before the ledger existed.
 
-## Facebook, Instagram and Reddit tabs
+## Facebook, Instagram, Reddit and TikTok tabs
 
-The top bar has one tab per channel: LinkedIn, X, Facebook, Instagram and Reddit (a select on a phone).
-The three new tabs work like X: generate 5 drafts, edit them with AI, mark one posted or "Not for me",
+The top bar has one tab per channel: LinkedIn, X, Facebook, Instagram, Reddit and TikTok (a select on a phone).
+The four newer tabs work like X: generate 5 drafts, edit them with AI, mark one posted or "Not for me",
 and add an option to that channel's own queue (`<draftsDir>/<channel>/.queue/`, or the project's
-`<draftsDir>/brands/<id>/<channel>/.queue/`). Nothing is posted on these three channels yet: queued
-posts are approved in the queue and wait there. Each tab says whether the selected project has a keys
-file for it (`~/.shippost/keys/<id>/<channel>.json`), with a link to Settings.
+`<draftsDir>/brands/<id>/<channel>/.queue/`). shippost posts nothing on these four channels: queued
+posts are approved in the queue and wait there. The Facebook, Instagram and Reddit tabs say whether the
+selected project has a keys file for it (`~/.shippost/keys/<id>/<channel>.json`), with a link to Settings.
 
 Each channel's text rules live in one table, `app/lib/channelRules.ts`, with the source of every value.
 The queue refuses a post over the limit, and the generator is told the same rules:
@@ -326,10 +328,28 @@ The queue refuses a post over the limit, and the generator is told the same rule
 | Facebook | 63,206 (assumed: Meta's docs print no limit) | no limit | clickable, or its own field | optional |
 | Instagram | 2,200 | 30 at most | not clickable (assumed) | an image (JPEG, public URL) or a video (Reel, 3 s to 15 min) is required to approve |
 | Reddit | 40,000, title 300 (assumed: from Reddit's archived open-source code) | none | clickable | optional |
+| TikTok | 2,200, counted in UTF-16 units, so an emoji counts 2 (TikTok's Content Posting API reference, read 2026-12-11; creators report 4,000 in the app, which no TikTok page we could read confirms) | no limit printed | not clickable (assumed) | a video is required to approve (an image does not count) |
 
 An Instagram post with no image or video can be queued but not approved. Until in-app media arrives for
 Instagram, add a `_Video:_ /absolute/path/to/clip.mp4` line to the option in its draft file, then click
 Approve. The Reddit title is the option's topic for now.
+
+**TikTok is posted by hand, on purpose.** TikTok's Content Posting API is not used yet, so the app
+makes no call to TikTok at all: no API, no keys, no upload. Every project gets a TikTok line in
+Settings > All accounts and on the Projects page (handle, profile address, login email, created), like
+the other socials. In the TikTok queue:
+
+1. A TikTok post needs a video: add a `_Video:_ /absolute/path/to/clip.mp4` line to the option in its
+   draft (before or after queueing), then **Approve**. Without one, approval is refused.
+2. On an approved post, **Post by hand** copies the caption to the clipboard and opens TikTok's upload
+   page in a new tab. A web page cannot reveal a file in Finder, so the panel that opens shows the
+   video's full path with a **Copy path** button (in the upload dialog, Cmd+Shift+G then paste).
+   The upload page address, `https://www.tiktok.com/tiktokstudio/upload`, is ASSUMED: no TikTok help
+   page we could read prints it (they render only with JavaScript); it served a page titled
+   "TikTok Studio" when checked on 2026-12-11.
+3. Once the video is live, paste the post's address and click **Mark as posted**. The item becomes
+   posted and the ledger gets one line (the project, the TikTok handle from the registry, the address,
+   the draft and option, kind `video`), so it shows on **Activity**. Marking it again adds nothing.
 
 ## Publish ritual (~2 min)
 

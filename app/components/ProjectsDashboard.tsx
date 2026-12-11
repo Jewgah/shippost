@@ -70,13 +70,17 @@ function Line({ l, projectId, managed }: { l: DashLine; projectId: string; manag
           <span className="text-xs text-muted">account of {l.sharedFrom.name ?? `${l.sharedFrom.id} (not found)`}</span>
         ) : l.unchecked ? (
           <span className="text-xs text-amber-600 dark:text-amber-400">keys present, not checked</span>
-        ) : !l.connected && !managed ? (
+        ) : !l.connected && !managed && !l.handPosted ? (
           <AssistButton projectId={projectId} job="connect-keys" channel={l.channel} ariaLabel={`Do it with Claude: connect the ${l.label} keys`} />
         ) : null}
       </div>
       <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
         <Check on={l.created} name="account created" label="created" />
-        <Check on={l.connected} name="keys connected" label="keys connected" />
+        {l.handPosted ? (
+          <Check on={l.connected} name="posted by hand, no keys" label="posted by hand" />
+        ) : (
+          <Check on={l.connected} name="keys connected" label="keys connected" />
+        )}
         <Check on={l.posted} name="post sent" label={l.posted ? "post sent" : "no post yet"} />
       </div>
     </li>

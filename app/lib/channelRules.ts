@@ -14,6 +14,12 @@
 //  - Reddit: reddit.com refuses automated reads. Title 300 and self-text 40,000 are the values in
 //    Reddit's own open-source code (github.com/reddit-archive/reddit, r2 VTitle and
 //    Link.SELFTEXT_MAX_LENGTH, archived 2017): ASSUMED still current. Reddit has no hashtags.
+//  - TikTok (read 2026-12-11): developers.tiktok.com/doc/content-posting-api-reference-direct-post,
+//    `title` (the caption): "The maximum length is 2200 in UTF-16 runes", so its length counts UTF-16
+//    code units (an emoji is 2). Creators report 4000 in the app; no TikTok help page we could read
+//    says so (they render only with JavaScript), so 2200 is the value TikTok prints. A post is a video
+//    (shippost posts it by hand, no photo mode). No hashtag cap is printed there. Whether a link in
+//    a caption is clickable is not printed: ASSUMED not clickable.
 //  - LinkedIn: the Posts API reference only says a too-long `commentary` is FIELD_LENGTH_TOO_LONG;
 //    3000 is the limit engine/edit.sh already writes to: ASSUMED. Not enforced by any route here.
 //  - X: lib/xText.ts (twitter-text v3 weights, 280).
@@ -30,6 +36,8 @@ export interface TextRule {
   links: "clickable" | "not-clickable";
   /** A post with no image or video is refused at approval (never at posting). */
   mediaRequired: boolean;
+  /** Only a video counts as the media (TikTok): an image does not. */
+  videoOnly?: true;
   /** A post also needs a title of at most this many characters (Reddit). */
   titleMax?: number;
   /** Image format the platform accepts, when it restricts it. */
@@ -44,11 +52,13 @@ export const TEXT_RULES: Record<Channel, TextRule> = {
   facebook: { maxLength: 63206, maxHashtags: null, links: "clickable", mediaRequired: false, assumed: true },
   instagram: { maxLength: 2200, maxHashtags: 30, links: "not-clickable", mediaRequired: true, imageFormat: "JPEG" },
   reddit: { maxLength: 40000, maxHashtags: null, links: "clickable", mediaRequired: false, titleMax: 300, assumed: true },
+  tiktok: { maxLength: 2200, maxHashtags: null, links: "not-clickable", mediaRequired: true, videoOnly: true },
 };
 
-/** Characters as the platform shows them: code points (an emoji is one), X weighted. */
+/** Characters as the platform counts them: code points (an emoji is one), X weighted, TikTok in UTF-16 units. */
 export function textLength(channel: Channel, text: string): number {
-  return channel === "x" ? xLength(text) : [...text].length;
+  if (channel === "x") return xLength(text);
+  return channel === "tiktok" ? text.length : [...text].length;
 }
 
 const HASHTAG_RE = /(^|[^\p{L}\p{N}_&#])#[\p{L}\p{N}_]+/gu;
@@ -80,6 +90,8 @@ export function titleProblem(channel: Channel, title: string): string | null {
 /** Why the item cannot be approved for lack of media, or null. */
 export function mediaProblem(channel: Channel, hasMedia: boolean): string | null {
   if (!TEXT_RULES[channel].mediaRequired || hasMedia) return null;
+  if (TEXT_RULES[channel].videoOnly)
+    return `${LABEL[channel]} needs a video: this post has none, so it cannot be approved yet (add a _Video:_ line with an .mp4 path to the option in its draft, then approve again)`;
   return `${LABEL[channel]} needs an image or a video: this post has none, so it cannot be approved yet (today, add a _Video:_ line with an .mp4 path to the option in its draft, then approve again)`;
 }
 
@@ -90,6 +102,6 @@ export function rulesPrompt(channel: Channel): string {
   if (r.maxHashtags !== null) parts.push(`at most ${r.maxHashtags} hashtags`);
   if (r.links === "not-clickable") parts.push("links in the text are not clickable, so never rely on one (say 'link in bio' instead)");
   if (r.titleMax !== undefined) parts.push(`the option's topic is used as the post title (at most ${r.titleMax} characters), no hashtags`);
-  if (r.mediaRequired) parts.push("the post goes out with an image or a video, so write it as a caption for one");
+  if (r.mediaRequired) parts.push(r.videoOnly ? "the post goes out with a video, so write it as a caption for one" : "the post goes out with an image or a video, so write it as a caption for one");
   return parts.join("; ") + ".";
 }

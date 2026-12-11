@@ -159,7 +159,7 @@ describe("listBrands and channelPaths", () => {
 });
 
 describe("/api/brands", () => {
-  it("GET: 200, five account lines, no registry created, nothing spawned, no key value", async () => {
+  it("GET: 200, six account lines, no registry created, nothing spawned, no key value", async () => {
     fs.mkdirSync(path.join(home, ".shippost"), { recursive: true });
     fs.writeFileSync(path.join(home, ".shippost", "x-keys.json"), JSON.stringify({ apiKey: "SECRET-AAA", apiSecret: "SECRET-BBB", accessToken: "SECRET-CCC", accessSecret: "SECRET-DDD" }));
     const { GET } = await import("@/app/api/brands/route");
@@ -170,7 +170,7 @@ describe("/api/brands", () => {
     const j = JSON.parse(text);
     expect(j.brands).toHaveLength(1);
     const acc = j.brands[0].accounts;
-    expect(Object.keys(acc).sort()).toEqual(["facebook", "instagram", "linkedin", "reddit", "x"]);
+    expect(Object.keys(acc).sort()).toEqual(["facebook", "instagram", "linkedin", "reddit", "tiktok", "x"]);
     expect(acc.x.status).toBe("unchecked");
     expect(acc.linkedin.status).toBe("missing");
     expect(fs.existsSync(brandsJson())).toBe(false);
@@ -381,7 +381,7 @@ describe("SP-PLAN: a social a project will never have is not planned", () => {
       [{ id: "acme", channel: "instagram", planned: false }, 409], // keys file
       [{ id: "acme", channel: "reddit", planned: false }, 409], // borrows an account
       [{ id: "acme", channel: "linkedin", planned: "no" }, 400],
-      [{ id: "acme", channel: "tiktok", planned: false }, 400],
+      [{ id: "acme", channel: "snapchat", planned: false }, 400],
       [{ id: "nope", channel: "linkedin", planned: false }, 404],
       [{ id: "acme", channel: "linkedin", planned: false, name: "Mixed" }, 400],
       [{ id: "acme", channel: "linkedin", account: { created: true } }, 409], // plan it first

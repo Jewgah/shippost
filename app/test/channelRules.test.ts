@@ -4,12 +4,12 @@ import { TEXT_RULES, hashtagCount, mediaProblem, rulesPrompt, textLength, textPr
 import { X_LIMIT } from "@/lib/xText";
 
 describe("channel list", () => {
-  it("has the five channels, one tab each, with LinkedIn at the root", () => {
-    expect([...CHANNELS]).toEqual(["linkedin", "x", "facebook", "instagram", "reddit"]);
-    expect(CHANNELS.map(channelHref)).toEqual(["/", "/x", "/facebook", "/instagram", "/reddit"]);
+  it("has the six channels, one tab each, with LinkedIn at the root", () => {
+    expect([...CHANNELS]).toEqual(["linkedin", "x", "facebook", "instagram", "reddit", "tiktok"]);
+    expect(CHANNELS.map(channelHref)).toEqual(["/", "/x", "/facebook", "/instagram", "/reddit", "/tiktok"]);
     expect(draftHref("reddit", "2026-12-10_120000")).toBe("/reddit/draft/2026-12-10_120000");
     expect(draftHref("linkedin", "2026-12-10_120000")).toBe("/draft/2026-12-10_120000");
-    expect(isChannel("tiktok")).toBe(false);
+    expect(isChannel("snapchat")).toBe(false);
   });
 
   it("reads the channel from a page path", () => {
@@ -53,6 +53,18 @@ describe("text rules table", () => {
     expect(titleProblem("reddit", "t".repeat(300))).toBeNull();
     expect(titleProblem("reddit", "t".repeat(301))).toMatch(/301/);
     expect(titleProblem("facebook", "")).toBeNull();
+  });
+
+  it("TikTok: 2200 in UTF-16 units (an emoji is two), a video required, named in the prompt", () => {
+    expect(TEXT_RULES.tiktok).toMatchObject({ maxLength: 2200, mediaRequired: true, videoOnly: true });
+    expect(textLength("tiktok", "a😀")).toBe(3);
+    expect(textProblem("tiktok", "a".repeat(2200))).toBeNull();
+    expect(textProblem("tiktok", "a".repeat(2201))).toMatch(/2201 characters, over TikTok's 2200/);
+    expect(textProblem("tiktok", "a".repeat(2199) + "😀")).toMatch(/over TikTok's 2200/);
+    expect(mediaProblem("tiktok", false)).toMatch(/TikTok needs a video/);
+    expect(mediaProblem("tiktok", false)).not.toMatch(/image/);
+    expect(mediaProblem("tiktok", true)).toBeNull();
+    expect(rulesPrompt("tiktok")).toMatch(/TikTok post: at most 2200 characters.*with a video/);
   });
 
   it("asks for media on Instagram only", () => {

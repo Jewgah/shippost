@@ -20,15 +20,15 @@ describe("TopBar channel switch", () => {
   it("has one tab per channel, in order, with the current one marked", async () => {
     const html = await render("/instagram/draft/2026-12-10_120000");
     const nav = navOf(html);
-    expect([...nav.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual(["/", "/x", "/facebook", "/instagram", "/reddit"]);
+    expect([...nav.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual(["/", "/x", "/facebook", "/instagram", "/reddit", "/tiktok"]);
     expect([...nav.matchAll(/<a[^>]*aria-current="page"[^>]*>([^<]+)</g)].map((m) => m[1])).toEqual(["Instagram"]);
   });
 
-  it("offers the same five channels as a select for phones, the current one selected", async () => {
+  it("offers the same six channels as a select for phones, the current one selected", async () => {
     const html = await render("/reddit");
     const select = /<select[^>]*aria-label="Channel"[^>]*>(.*?)<\/select>/s.exec(html)?.[0] ?? "";
     expect(select).toMatch(/sm:hidden/);
-    expect([...select.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1])).toEqual(["linkedin", "x", "facebook", "instagram", "reddit"]);
+    expect([...select.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1])).toEqual(["linkedin", "x", "facebook", "instagram", "reddit", "tiktok"]);
     expect(select).toMatch(/<option value="reddit" selected="">/);
     expect(navOf(html)).toBeTruthy();
     expect(/<nav aria-label="Channel" class="([^"]*)"/.exec(html)?.[1]).toMatch(/hidden.*sm:flex/);

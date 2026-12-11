@@ -31,6 +31,7 @@ export const SOCIALS: { id: string; label: string }[] = [
   { id: "facebook", label: "Facebook" },
   { id: "instagram", label: "Instagram" },
   { id: "reddit", label: "Reddit" },
+  { id: "tiktok", label: "TikTok" },
 ];
 
 /** The three states the author tracks, plus keys that are there but not checked yet. */

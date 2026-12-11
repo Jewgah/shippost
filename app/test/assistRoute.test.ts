@@ -46,7 +46,7 @@ const REGISTRY = {
       kind: "product",
       siteUrl: "https://app.acme.example",
       repos: [],
-      accounts: { instagram: { handle: "@acmeapp", created: true, loginEmail: "app@acme.example", password: "hunter2" } },
+      accounts: { instagram: { handle: "@acmeapp", created: true, loginEmail: "app@acme.example", password: "hunter2" }, tiktok: { handle: "acme.app", created: true } },
       notPlanned: ["linkedin"],
     },
     { id: "acme-partner", name: "Acme Partner", kind: "product", siteUrl: "", repos: [], accounts: {}, managedBy: "a partner" },
@@ -151,6 +151,9 @@ describe("POST /api/assist", () => {
     expect((await post({ id: "acme-app", job: "create-account", channel: "instagram" })).status).toBe(409); // already created
     expect((await post({ id: "acme-app", job: "connect-keys", channel: "facebook" })).status).toBe(409); // keys file present
     expect((await post({ id: "acme-app", job: "connect-keys", channel: "x" })).status).toBe(409); // no account yet
+    const tt = await post({ id: "acme-app", job: "connect-keys", channel: "tiktok" });
+    expect(tt.status).toBe(409); // posted by hand: no keys, ever
+    expect((await tt.json()).error).toMatch(/TikTok is posted by hand/);
     expect((await post({ id: "acme-app", job: "create-account", channel: "facebook" })).status).toBe(409); // keys file = an account, as on the card
     expect((await post({ id: "acme-app", job: "campaign" }, "same-origin", "acme.attacker.example:3030")).status).toBe(403); // DNS rebinding
     expect((await post({ id: "acme-app", job: "create-account" })).status).toBe(400);

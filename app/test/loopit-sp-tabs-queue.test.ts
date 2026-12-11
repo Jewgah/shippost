@@ -141,7 +141,7 @@ describe("/api/queue for the new channels", () => {
     expect(wrong.status, "TABS-QUEUE: a draft that is not a Reddit draft is refused for Reddit").toBeGreaterThanOrEqual(400);
     const cross = await q("POST", "facebook", { date: FB, option: 1, text: "cross-site" }, "cross-site");
     expect(cross.status, "a cross-site add is refused").toBe(403);
-    const unknown = await q("POST", "tiktok", { date: FB, option: 1, text: "no such channel" });
+    const unknown = await q("POST", "snapchat", { date: FB, option: 1, text: "no such channel" });
     expect(unknown.status, "an unknown channel is a 400").toBe(400);
     expect((await list("facebook")).items.length, "a refusal writes nothing").toBe(1);
     expect((await list("reddit")).items.length).toBe(0);
