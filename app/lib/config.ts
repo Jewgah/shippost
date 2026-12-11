@@ -17,7 +17,7 @@ export interface ShippostConfig {
   /** The marketing-studio checkout the video job runs in (empty when not set up). */
   video: { studioDir: string; brandId: string; cta: string };
   engine: { claudeBin: string; model: string };
-  /** X posting costs for the ledger (lib/ledger.ts xCost): price per post and its currency, as typed. Unset: X posts count as 0, said so. */
+  /** X price override for the ledger and the X queue (lib/ledger.ts xCost): a flat price per post and its currency, as typed. Unset: X's two price classes (X_PRICE). */
   x: { costPerPost?: unknown; costCurrency?: unknown };
   /** The comment cards the board offers (app GIF + link). Card `id`'s GIF is `<draftsDir>/.cards/<id>.gif`. */
   commentCards: CommentCard[];

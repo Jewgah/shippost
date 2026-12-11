@@ -2,6 +2,16 @@
 
 A running log of notable changes, most recent first.
 
+## feat(x): post with a new X app (OAuth 2.0), the old keys keep working, and the price on the queue card (2026-12-11)
+
+**Problem:** X disables OAuth 1.0a for every newly created app (docs read 2026-12-10: "scheduled to be retired on March 31, 2027"), and shippost could only sign OAuth 1.0a: a brand-new X account could not post. The queue also showed nothing about what a post costs, and the ledger counted X posts as 0 unless a price was typed in the config.
+
+**Solution:** `~/.shippost/x-keys.json` may hold `{clientId, clientSecret, refreshToken}` or the four OAuth 1.0a keys; the new `app/lib/xKeys.ts` (shared by the scripts and the route) picks the method, OAuth 2.0 first, and an incomplete set is "no keys" (exit 2, no request). A one-time `node app/scripts/x-auth.mjs [--port <n>] [--no-browser]` runs the Authorization Code flow with PKCE (S256) on `http://127.0.0.1:<port>/callback` with the scopes `tweet.read tweet.write users.read media offline.access`, refuses a callback whose state does not match (nothing sent, nothing written), and saves the refresh token into the keys file, every other key kept, never printed. `x-post.mjs` trades the refresh token for an access token at `POST /2/oauth2/token` (Basic client auth), sends `Authorization: Bearer` on every call, saves each rotated refresh token at once (written aside, renamed, mode 600, the file's time kept so a rotation does not undo the last Check on the Projects page), caches the access token until its expiry, refreshes once on a 401, and takes `x-keys.json.lock` so two runs never spend the same refresh token (the second re-reads the file and uses the saved token). With OAuth 2.0 an image goes up in one `POST /2/media/upload` (over 5 MB: the chunked path), a video through initialize, append, finalize and STATUS; the v1.1 upload is never called. The OAuth 1.0a path is unchanged. Every message printed or saved into an item is scrubbed of the client secret and the tokens. Price: ONE function, `xCost` in `app/lib/ledger.ts`, for the ledger line and the queue card: 0.20 USD for a post whose text holds an http(s) address, 0.015 USD for any other, summed over the post, its thread and its link reply (X pricing page, read 2026-12-10); config `x.costPerPost` still overrides with a flat price. GET /api/x-queue gives each item `price: {amount, currency}` and `hasKeys` is true for either complete set; the card shows the price beside the post count. The "price not set" state is gone (Activity says where the X prices come from instead). The Settings hint for X now teaches the OAuth 2.0 setup.
+
+**Not confirmed:** nothing was run against the real X (no app yet); whether attached media or a bare domain counts as "with URL".
+
+**Files changed:** `app/lib/{xKeys,ledger,activity,config}.ts`, `app/scripts/{x-post,x-auth}.mjs`, `app/app/api/x-queue/route.ts`, `app/app/activity/page.tsx`, `app/components/{XQueueBoard,BrandsPanel}.tsx`, `app/test/{xPostOauth2,xAuth,xQueueRoute,ledger,activityPage}.test.ts`, `README.md`.
+
 ## feat(tiktok): a TikTok tab and an account line per project, posted by hand (2026-12-11)
 
 **Problem:** Every project the author runs is getting a TikTok account, but shippost knew five socials only: no TikTok drafts, queue, account line, Projects line or ledger line.

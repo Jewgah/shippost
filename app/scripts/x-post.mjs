@@ -12,9 +12,19 @@
  * <draftsDir>/x/.queue/<id>.json (see app/lib/linkedinQueue.ts):
  *   { id, channel: "x", text, thread: [..], comment, status, asset?, xIds?, url?, error? }
  *
- * Keys: ~/.shippost/x-keys.json = {apiKey, apiSecret, accessToken, accessSecret} (OAuth 1.0a user
- * context, from the X developer portal). The file lives outside the repo; it is read here and
- * nowhere else, and no secret is ever printed or written into an item.
+ * Keys: ~/.shippost/x-keys.json (or SHIPPOST_X_KEYS), read and rewritten through app/lib/xKeys.ts, in
+ * one of two shapes (the method is picked from the keys present, OAuth 2.0 first):
+ *  - OAuth 2.0, every X app created now: {clientId, clientSecret, refreshToken}. The refresh token is
+ *    written once by app/scripts/x-auth.mjs. Each run gets an access token at POST /2/oauth2/token
+ *    (grant_type=refresh_token, Basic client auth) and sends it as `Authorization: Bearer`. X rotates
+ *    the refresh token on every refresh and takes each one once, so the new one is saved back at once
+ *    (written aside, renamed, mode 600), with the access token and its expiry cached beside it
+ *    (`oauth2AccessToken`, `oauth2ExpiresAt`). A 401 refreshes once and retries that one request.
+ *  - OAuth 1.0a, older apps: {apiKey, apiSecret, accessToken, accessSecret}, signed by app/lib/xOauth.ts.
+ * Two processes refreshing at once (the scheduled poster and a manual run or the Check button) take
+ * `<keys file>.lock` in turn; the second one re-reads the file under the lock and uses the token the
+ * first one just saved, so a spent refresh token is never sent again nor written over a newer one.
+ * No secret (client secret, refresh token, access token) is printed, logged or written into an item.
  *
  * The chain: the post (with the uploaded media), then each thread post as a reply to the previous
  * one, then the link reply last. Each new id is saved to `xIds` the moment X returns it, so a run
@@ -26,9 +36,11 @@
  *  - an X refusal (HTTP error) before the first id: back to queued, nothing went out;
  *  - anything after the first id, or a lost answer to a post request (it may have gone out): failed.
  *
- * Media: the v2 chunked upload (initialize, append, finalize, then STATUS while a video
- * processes). If initialize answers 403 or 404, the v1.1 upload endpoint is tried once instead.
- * Which of the two accepts OAuth 1.0a keys is not verified before the first real post (README).
+ * Media (docs.x.com, read 2026-12-10): with OAuth 2.0 an image or a GIF is ONE POST /2/media/upload
+ * (x-api/media/upload-media), a video the chunked initialize, append, finalize, then STATUS while it
+ * processes (x-api/media/quickstart/media-upload-chunked); the v1.1 endpoint is never called. With
+ * OAuth 1.0a, as before: the chunked v2 upload for every file, and if initialize answers 403 or 404 the
+ * v1.1 upload endpoint is tried once instead (not verified before the first real post, README).
  *
  * Every HTTP call goes through the global `fetch`. Node >= 22.18 (it imports app/lib/xOauth.ts
  * through type stripping).
@@ -44,6 +56,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const API = 'https://api.x.com/2';
 const UPLOAD_V1 = 'https://upload.x.com/1.1/media/upload.json';
 const CHUNK = 5 * 1024 * 1024;
+const ONE_SHOT_MAX = 5 * 1024 * 1024;
 const STALE_MS = 15 * 60 * 1000;
 // A video that is still processing after this many STATUS polls is reported, not waited on forever.
 const MAX_POLLS = 60;
@@ -63,35 +76,96 @@ function loadConfig() {
 
 // SHIPPOST_X_KEYS: another project's keys file (lib/accountCheck.ts runs --check with it).
 export const keysPath = () => process.env.SHIPPOST_X_KEYS || join(homedir(), '.shippost', 'x-keys.json');
-const KEYS_HELP = 'X keys not set: write ~/.shippost/x-keys.json with apiKey, apiSecret, accessToken and accessSecret (see README, X posting)';
+const KEYS_HELP =
+  'X keys not set: write ~/.shippost/x-keys.json with clientId and clientSecret, then run node app/scripts/x-auth.mjs once (OAuth 2.0), or with the four OAuth 1.0a keys apiKey, apiSecret, accessToken and accessSecret (see README, X posting)';
+// Refresh a cached access token this long before X's expiry.
+const EXPIRY_MARGIN_MS = 60_000;
 
-/** The four keys, or null when the file is missing or incomplete. Warns when the file is readable by others. */
-export function readKeys() {
+let xKeysLib;
+const xKeys = async () => (xKeysLib ??= await import(pathToFileURL(join(ROOT, 'app', 'lib', 'xKeys.ts')).href));
+
+// Every secret read or received is registered here, and every message printed or saved is scrubbed.
+let redact = { add() {}, scrub: (m) => m };
+const scrub = (m) => redact.scrub(String(m));
+
+/**
+ * The auth the keys file holds ({kind: "oauth2" | "oauth1", ...}), or null when it is missing or
+ * neither set is complete. Warns when the file is readable by others.
+ */
+export async function readKeys() {
+  const lib = await xKeys();
+  redact = lib.redactor();
   const file = keysPath();
-  let raw;
-  try {
-    raw = JSON.parse(readFileSync(file, 'utf8'));
-  } catch {
-    return null;
-  }
-  const keys = {};
-  for (const k of ['apiKey', 'apiSecret', 'accessToken', 'accessSecret']) {
-    if (typeof raw?.[k] !== 'string' || !raw[k].trim()) return null;
-    keys[k] = raw[k].trim();
-  }
+  const raw = lib.readKeysFile(file);
+  const auth = lib.xAuthOf(raw);
+  if (!auth) return null;
+  redact.add(auth.clientSecret, auth.refreshToken, auth.apiSecret, auth.accessSecret, auth.accessToken, raw.oauth2AccessToken);
   try {
     if (statSync(file).mode & 0o077) console.error(`warning: ${file} is readable by other users: run chmod 600 on it`);
   } catch {
     /* read above, so it exists */
   }
-  return keys;
+  if (auth.kind === 'oauth2') auth.session = oauth2Session(file, lib);
+  return auth;
+}
+
+/**
+ * The OAuth 2.0 access token of this run. Under the keys lock it re-reads the file: a cached token
+ * still valid (and not the one X just refused) is used as is, since another process may have just
+ * refreshed; otherwise the file's CURRENT refresh token is spent and the rotated one saved at once.
+ */
+function oauth2Session(file, lib) {
+  let token = null;
+  let expiresAt = 0;
+  const fresh = (exp) => exp > 0 && exp - Date.now() > EXPIRY_MARGIN_MS;
+  return {
+    async token(rejected = null) {
+      // In this run, a token X gave no lifetime for is kept until X refuses it.
+      if (!rejected && token && (expiresAt === 0 || fresh(expiresAt))) return token;
+      return lib.withKeysLock(file, async () => {
+        const raw = lib.readKeysFile(file);
+        const auth = lib.xAuthOf(raw);
+        if (auth?.kind !== 'oauth2') throw new Error('the X keys file no longer holds the OAuth 2.0 keys (clientId, clientSecret, refreshToken)');
+        redact.add(auth.clientSecret, auth.refreshToken);
+        const cached = typeof raw.oauth2AccessToken === 'string' ? raw.oauth2AccessToken : '';
+        const cachedExp = Number(raw.oauth2ExpiresAt) || 0;
+        if (cached && cached !== rejected && fresh(cachedExp)) {
+          redact.add(cached);
+          token = cached;
+          expiresAt = cachedExp;
+          return token;
+        }
+        let r;
+        try {
+          r = await lib.tokenRequest(auth.clientId, auth.clientSecret, { grant_type: 'refresh_token', refresh_token: auth.refreshToken });
+        } catch (e) {
+          const again =
+            e?.status === 400 || e?.status === 401
+              ? ': the refresh token may be spent or revoked, run node app/scripts/x-auth.mjs again'
+              : !e?.status
+                ? ': if X took the request anyway the refresh token is spent, so if the next try is refused run node app/scripts/x-auth.mjs again'
+                : '';
+          throw new Error(`${(e && e.message) || e}${again}`);
+        }
+        redact.add(r.accessToken, r.refreshToken);
+        try {
+          lib.writeKeysFile(file, { ...raw, refreshToken: r.refreshToken ?? auth.refreshToken, oauth2AccessToken: r.accessToken, oauth2ExpiresAt: r.expiresAt }, { keepMtime: true });
+        } catch (e) {
+          throw new Error(`${(e && e.message) || e}: X already rotated the refresh token, run node app/scripts/x-auth.mjs again`);
+        }
+        token = r.accessToken;
+        expiresAt = r.expiresAt;
+        return token;
+      });
+    },
+  };
 }
 
 /** X refused the request: carries the HTTP status. Never holds a request header. */
 class XHttpError extends Error {
   constructor(status, statusText, body) {
     const detail = [body?.title, body?.detail, body?.errors?.[0]?.message, body?.error].filter((s) => typeof s === 'string' && s).join(': ');
-    super(`X answered HTTP ${status}${statusText ? ` ${statusText}` : ''}${detail ? `: ${detail}` : ''}`);
+    super(scrub(`X answered HTTP ${status}${statusText ? ` ${statusText}` : ''}${detail ? `: ${detail}` : ''}`));
     this.status = status;
   }
 }
@@ -105,40 +179,48 @@ async function signer() {
 }
 
 /**
- * One signed request. `form` params are form-encoded AND signed; `json` and `multipart` bodies are
- * not signed (RFC 5849). Resolves the parsed JSON answer (or {} for an empty one).
+ * One authenticated request. OAuth 1.0a: `form` params are form-encoded AND signed; `json` and
+ * `multipart` bodies are not signed (RFC 5849). OAuth 2.0: `Authorization: Bearer`, and a 401 gets a
+ * fresh token and one retry (a refused request created nothing). Resolves the parsed JSON answer
+ * (or {} for an empty one).
  */
-async function xFetch(keys, method, url, { json, form, multipart } = {}) {
-  const sign = await signer();
-  const headers = { authorization: sign(method, url, form ?? {}, keys) };
-  let body;
-  if (json !== undefined) {
-    headers['content-type'] = 'application/json';
-    body = JSON.stringify(json);
-  } else if (form) {
-    headers['content-type'] = 'application/x-www-form-urlencoded';
-    body = new URLSearchParams(form).toString();
-  } else if (multipart) body = multipart;
-  let res;
-  try {
-    res = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(120_000) });
-  } catch (e) {
-    throw new XNetworkError(`no answer from X (${(e && e.message) || e})`);
+async function xFetch(auth, method, url, { json, form, multipart } = {}) {
+  let bearer = auth.kind === 'oauth2' ? await auth.session.token() : null;
+  for (let attempt = 0; ; attempt++) {
+    const headers = { authorization: bearer ? `Bearer ${bearer}` : (await signer())(method, url, form ?? {}, auth) };
+    let body;
+    if (json !== undefined) {
+      headers['content-type'] = 'application/json';
+      body = JSON.stringify(json);
+    } else if (form) {
+      headers['content-type'] = 'application/x-www-form-urlencoded';
+      body = new URLSearchParams(form).toString();
+    } else if (multipart) body = multipart;
+    let res;
+    try {
+      res = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(120_000) });
+    } catch (e) {
+      throw new XNetworkError(scrub(`no answer from X (${(e && e.message) || e})`));
+    }
+    let text = '';
+    try {
+      text = await res.text();
+    } catch {
+      /* an empty body */
+    }
+    if (res.status === 401 && bearer && attempt === 0) {
+      bearer = await auth.session.token(bearer);
+      continue;
+    }
+    let parsed = {};
+    try {
+      parsed = text ? JSON.parse(text) : {};
+    } catch {
+      parsed = {};
+    }
+    if (!res.ok) throw new XHttpError(res.status, res.statusText, parsed);
+    return parsed;
   }
-  let text = '';
-  try {
-    text = await res.text();
-  } catch {
-    /* an empty body */
-  }
-  let parsed = {};
-  try {
-    parsed = text ? JSON.parse(text) : {};
-  } catch {
-    parsed = {};
-  }
-  if (!res.ok) throw new XHttpError(res.status, res.statusText, parsed);
-  return parsed;
 }
 
 // Both answer shapes: v2 nests under `data` (`id`, `processing_info`), v1.1 is flat (`media_id_string`).
@@ -217,8 +299,23 @@ async function uploadV1(keys, file, buf, mediaType, category) {
   return id;
 }
 
+/**
+ * One image or GIF in a single POST /2/media/upload, raw bytes in a multipart body with `media` and
+ * `media_category` (docs.x.com x-api/media/upload-media, read 2026-12-10: "Uploads a media file in one
+ * request and returns its id ... For video, use Initialize Media Upload").
+ */
+async function uploadOneShot(auth, file, buf, mediaType, category) {
+  const fd = new FormData();
+  fd.append('media_category', category);
+  fd.append('media', new Blob([buf], { type: mediaType }), basename(file));
+  const r = await xFetch(auth, 'POST', `${API}/media/upload`, { multipart: fd });
+  const id = mediaIdOf(r);
+  await waitProcessed(auth, processingOf(r), `${API}/media/upload?command=STATUS&media_id=${encodeURIComponent(id)}`);
+  return id;
+}
+
 /** Upload one file; resolves its media id. */
-export async function uploadMedia(keys, file) {
+export async function uploadMedia(auth, file) {
   const kind = MEDIA[extname(file).toLowerCase()];
   if (!kind) throw new Error(`X cannot attach a ${extname(file) || 'file without extension'}: ${basename(file)}`);
   let buf;
@@ -227,12 +324,15 @@ export async function uploadMedia(keys, file) {
   } catch {
     throw new Error(`the picked candidate is gone: ${basename(file)}`);
   }
+  // OAuth 2.0: the v2 paths only. One request for an image up to 5 MB (the one-shot limit, docs
+  // upload-media and media/quickstart/best-practices), the chunked paths for a video or a bigger file.
+  if (auth.kind === 'oauth2') return kind[1] !== 'tweet_video' && buf.length <= ONE_SHOT_MAX ? uploadOneShot(auth, file, buf, ...kind) : uploadV2(auth, file, buf, ...kind);
   try {
-    return await uploadV2(keys, file, buf, ...kind);
+    return await uploadV2(auth, file, buf, ...kind);
   } catch (e) {
     if (!e?.tryV1) throw e;
     log(`v2 media upload answered ${e.status}, trying the v1.1 upload endpoint`);
-    return uploadV1(keys, file, buf, ...kind);
+    return uploadV1(auth, file, buf, ...kind);
   }
 }
 
@@ -350,7 +450,7 @@ async function postJob(queueDir, id, keys, draftsDir, cfg) {
     await recordLedger(draftsDir, cfg, posted);
     return 0;
   } catch (e) {
-    let msg = String((e && e.message) || e);
+    let msg = scrub((e && e.message) || e);
     if (lost) msg += ': check x.com before retrying, it may have gone out';
     const status = xIds.length === 0 && !lost ? 'queued' : 'failed';
     save({ ...item, status, xIds, error: msg });
@@ -382,7 +482,7 @@ export async function main(argv = process.argv.slice(2)) {
   const queueDir = join(draftsDir, 'x', '.queue');
 
   if (argv.includes('--check')) {
-    const keys = readKeys();
+    const keys = await readKeys();
     if (!keys) {
       console.error(KEYS_HELP);
       return 2;
@@ -394,7 +494,7 @@ export async function main(argv = process.argv.slice(2)) {
       console.log(`X keys work: @${name}`);
       return 0;
     } catch (e) {
-      console.error(`X keys check failed: ${(e && e.message) || e}`);
+      console.error(scrub(`X keys check failed: ${(e && e.message) || e}`));
       return 1;
     }
   }
@@ -406,7 +506,7 @@ export async function main(argv = process.argv.slice(2)) {
   }
   if (argv.includes('--dry-run')) return dryRun(queueDir, id);
 
-  const keys = readKeys();
+  const keys = await readKeys();
   if (!keys) {
     console.error(KEYS_HELP);
     return 2;

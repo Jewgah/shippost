@@ -167,6 +167,29 @@ describe("POST /api/x-queue actions, GET", () => {
     expect((await (await GET(new Request("http://localhost/api/x-queue"))).json()).hasKeys).toBe(false);
   });
 
+  it("GET: hasKeys is true for the OAuth 2.0 set, false for clientId+clientSecret alone; no key value in the answer", async () => {
+    const { GET } = await import("@/app/api/x-queue/route");
+    writeX("o1");
+    const file = path.join(tmp, "home", ".shippost", "x-keys.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ clientId: "acme-client-id", clientSecret: "SECRET-CLIENT" }));
+    expect((await (await GET(new Request("http://localhost/api/x-queue"))).json()).hasKeys).toBe(false);
+    fs.writeFileSync(file, JSON.stringify({ clientId: "acme-client-id", clientSecret: "SECRET-CLIENT", refreshToken: "SECRET-REFRESH", oauth2AccessToken: "SECRET-ACCESS" }));
+    const raw = await (await GET(new Request("http://localhost/api/x-queue"))).text();
+    expect(JSON.parse(raw).hasKeys).toBe(true);
+    for (const v of ["acme-client-id", "SECRET-CLIENT", "SECRET-REFRESH", "SECRET-ACCESS"]) expect(raw).not.toContain(v);
+  });
+
+  it("GET gives each item its X price: 0.20 USD a post with an http(s) URL, 0.015 USD any other, summed over the chain", async () => {
+    const { GET } = await import("@/app/api/x-queue/route");
+    writeX("p1", { text: "just text" });
+    writeX("p2", { text: "post", thread: ["two", "three with https://example.com/x"], comment: "https://example.com/link" });
+    writeX("p3", { text: "a bare example.com is not a URL", status: "posted", xIds: ["9"] });
+    const j = await (await GET(new Request("http://localhost/api/x-queue"))).json();
+    const price = Object.fromEntries(j.items.map((i: { id: string; price: unknown }) => [i.id, i.price]));
+    expect(price).toEqual({ p1: { amount: 0.015, currency: "USD" }, p2: { amount: 0.43, currency: "USD" }, p3: { amount: 0.015, currency: "USD" } });
+  });
+
   it("GET settles a posting item with no live run as failed, keeping its ids; a posted one is left alone", async () => {
     const { GET } = await import("@/app/api/x-queue/route");
     writeX("p1", { status: "posting", xIds: ["1"] });

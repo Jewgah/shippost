@@ -62,7 +62,7 @@ const ID_FIELD: Record<string, { key: "pageId" | "instagramId" | "username"; lab
 
 function connectSteps(social: string, a: Account, isDefault: boolean): string {
   if (social === "x")
-    return `Create an app on developer.x.com with Read and write access, generate its API key and secret and an access token and secret, then save them in ${a.keysFile} as {"apiKey", "apiSecret", "accessToken", "accessSecret"} (chmod 600) and click Check.`;
+    return `Create an app at console.x.com (type Web App or Automated App, Read and write, callback URL http://127.0.0.1:8723/callback), save its {"clientId", "clientSecret"} in ${a.keysFile} (chmod 600), run ${isDefault ? "" : `SHIPPOST_X_KEYS=${a.keysFile} `}node app/scripts/x-auth.mjs once, then click Check. An older app's four OAuth 1.0a keys {"apiKey", "apiSecret", "accessToken", "accessSecret"} still work.`;
   if (social === "linkedin" && isDefault)
     return "This project posts through your LinkedIn browser session: open the queue in the top bar and use Connect LinkedIn there.";
   if (social === "tiktok") return "TikTok is posted by hand: approve a post in the TikTok queue, use Post by hand, then Mark as posted. There are no keys to connect.";

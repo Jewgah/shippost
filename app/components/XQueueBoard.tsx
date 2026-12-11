@@ -20,9 +20,13 @@ type Item = {
   postedAt?: string;
   images: number[];
   render: Render;
+  /** What posting it costs on X (GET /api/x-queue, lib/ledger.ts xCost). */
+  price?: { amount: number; currency: string };
 };
 type Queue = { items: Item[]; hasKeys: boolean };
 
+const money = (p: { amount: number; currency: string }) => `${p.amount.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${p.currency}`;
+const PRICE_HINT = "X charges 0.20 USD for each post whose text holds a link, 0.015 USD for any other (X pay-per-use prices, read 2026-12-10)";
 const imgUrl = (id: string, v: number) => `/api/asset?which=queue&channel=x&id=${encodeURIComponent(id)}&v=${v}`;
 const btn =
   "min-h-[44px] cursor-pointer rounded-lg px-3 py-2 text-sm text-muted transition duration-200 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-50";
@@ -143,7 +147,18 @@ export default function XQueueBoard({ pollMs = 3_000, onCount }: { pollMs?: numb
             <div>
               <div className="truncate text-sm font-semibold text-fg">{i.topic || i.draft}</div>
               <div className="text-xs text-muted">
-                {1 + (i.thread?.length ?? 0) + (i.comment ? 1 : 0)} posts · {renderLabel(i.render)}
+                {1 + (i.thread?.length ?? 0) + (i.comment ? 1 : 0)} posts
+                {i.price && (
+                  <>
+                    {" · "}
+                    <span data-price title={PRICE_HINT} className="font-mono text-fg">
+                      {money(i.price)}
+                    </span>
+                    <span className="sr-only"> to post on X. {PRICE_HINT}.</span>
+                  </>
+                )}
+                {" · "}
+                {renderLabel(i.render)}
                 {done > 0 && ` · ${done} already on X, Post continues after them`}
               </div>
             </div>

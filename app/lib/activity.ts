@@ -1,7 +1,7 @@
 // The Activity page's numbers (app/activity/page.tsx), worked out from ledger lines (lib/ledger.ts).
 // PURE: no file is read here, `now` is passed in.
 
-import { X_PRICE_UNSET, type LedgerLine } from "./ledger";
+import type { LedgerLine } from "./ledger";
 
 const DAY = 24 * 60 * 60 * 1000;
 const time = (at: string) => {
@@ -50,8 +50,6 @@ export interface Spend {
   /** Sum of posting costs per currency, this calendar month (UTC). Never added across currencies. */
   month: Record<string, number>;
   total: Record<string, number>;
-  /** At least one X post was counted at 0 because the price per post is not set in the config. */
-  priceUnset: boolean;
 }
 
 const add = (to: Record<string, number>, cur: string, amount: number) => {
@@ -61,10 +59,9 @@ const add = (to: Record<string, number>, cur: string, amount: number) => {
 /** PURE. A project's posting costs from its ledger lines. */
 export function spendOf(lines: LedgerLine[], now: Date): Spend {
   const thisMonth = now.toISOString().slice(0, 7);
-  const out: Spend = { month: {}, total: {}, priceUnset: false };
+  const out: Spend = { month: {}, total: {} };
   for (const l of lines) {
     if (!l.cost) continue;
-    if (l.cost.why === X_PRICE_UNSET) out.priceUnset = true;
     add(out.total, l.cost.currency, l.cost.amount);
     const t = time(l.at);
     if (t && new Date(t).toISOString().slice(0, 7) === thisMonth) add(out.month, l.cost.currency, l.cost.amount);

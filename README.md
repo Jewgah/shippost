@@ -191,22 +191,36 @@ The top bar has a `LinkedIn | X` switch. The X tab has its own Generate button, 
 
 ### X posting (optional, uses the X API)
 
-Posting from the X queue goes through the official X API with your own developer keys. X charges per post (pay-per-use credits, with a spend cap you set; check the X developer pricing page), so nothing posts until you set this up:
+Posting from the X queue goes through the official X API with your own developer app. X charges per post from prepaid credits, so nothing posts until you set this up. Every app created now uses **OAuth 2.0**: X's docs (read 2026-12-10) say "OAuth 1.0a is disabled for newly created apps and is scheduled to be retired on March 31, 2027".
 
-1. Create an X developer account and a project with an app at developer.x.com, using the X account you post from.
-2. In the app's settings, set the user authentication permissions to **Read and Write**.
-3. Generate the **API Key and Secret** (consumer keys) and the **Access Token and Secret** for your account. Generate the access token AFTER setting Read and Write, or it stays read-only.
-4. Buy credits and set a spend limit in the developer console.
-5. Save the four values in `~/.shippost/x-keys.json` (outside this repo), then run `chmod 600 ~/.shippost/x-keys.json`:
+**A new app (OAuth 2.0)**
+
+1. Create an X developer account and an app at [console.x.com](https://console.x.com), using the X account you post from.
+2. In the app's user authentication settings: turn on OAuth 2.0, pick the type **Web App** or **Automated App or Bot** (only those get a client secret; a Native App or Single page App has none and cannot be used here), set the permissions to **Read and Write**, and add the callback URL `http://127.0.0.1:8723/callback` exactly (X wants `127.0.0.1`, not `localhost`, and matches the URL exactly; with `--port <n>` below, register `http://127.0.0.1:<n>/callback` instead).
+3. Buy credits in the developer console. The empty balance is your ceiling.
+4. Copy the **Client ID** and **Client Secret** from the app's Keys and tokens page into `~/.shippost/x-keys.json` (outside this repo), then run `chmod 600 ~/.shippost/x-keys.json`:
 
    ```json
-   { "apiKey": "...", "apiSecret": "...", "accessToken": "...", "accessSecret": "..." }
+   { "clientId": "...", "clientSecret": "..." }
    ```
 
-6. Click **Check X keys** in the X queue (or run `node app/scripts/x-post.mjs --check`): it reads your account once and prints your handle.
+5. Run once, on the machine with your browser: `node app/scripts/x-auth.mjs` (options: `--port <n>`, `--no-browser` to print the address without opening it). It opens X's authorize page with the scopes `tweet.read tweet.write users.read media offline.access`, you sign in with the posting account and click Authorize, and it saves the refresh token into the same file. The token is never printed. For another project's keys file, run it with `SHIPPOST_X_KEYS=~/.shippost/keys/<id>/x.json`.
+6. Click **Check X keys** in the X queue (or run `node app/scripts/x-post.mjs --check`): it gets an access token, reads your account once and prints your handle.
 7. Post one queued option and check it on x.com.
 
-`node app/scripts/x-post.mjs --job <id> --dry-run` prints the chain a queued item would send, in order, without sending anything. Each post id is saved as soon as X returns it, so a chain that fails halfway keeps what went out: **Retry** in the queue puts it back, and Post continues after the last posted id. If X answers a post with a 5xx error or times out, the item ends **failed** with "check x.com before retrying", because that post may have gone out anyway: look on x.com before you click Retry. Not verified before the first real post: that X's v2 media upload accepts these OAuth 1.0a keys (if it answers 403 or 404 the poster tries the v1.1 upload endpoint once), and how X shows a 4:5 clip in the feed. The portal steps above follow X's developer docs and may be worded differently in the console.
+Each run trades the refresh token for a two-hour access token at X's token endpoint. X hands back a new refresh token every time and accepts each one only once ("Refresh tokens are single-use", "Refresh tokens last about 6 months", X's OAuth 1.0a token exchange page), so the poster saves the new one into the keys file at once (written aside, then renamed, mode 600) and caches the access token beside it (`oauth2AccessToken`, `oauth2ExpiresAt`) until it expires. Two runs at the same moment (a manual post and the Check button) take turns on `x-keys.json.lock`: the second re-reads the file and uses the token the first just saved, so a spent refresh token is never sent again nor written over a newer one. If X answers that the refresh token is invalid (revoked, older than its lifetime, or lost because a run died between X's answer and the save), run `node app/scripts/x-auth.mjs` again.
+
+Media with OAuth 2.0: an image is uploaded in one request (`POST /2/media/upload`, up to 5 MB, bigger files take the chunked path), a video through `initialize`, `append`, `finalize` and its processing status.
+
+**An older app with the four OAuth 1.0a keys** (works until X retires OAuth 1.0a on March 31, 2027)
+
+Generate the **API Key and Secret** (consumer keys) and the **Access Token and Secret** for your account AFTER setting Read and Write (or the token stays read-only), and save them as `{ "apiKey": "...", "apiSecret": "...", "accessToken": "...", "accessSecret": "..." }`. If the file holds both sets, OAuth 2.0 is used once its refresh token is there. Not verified before the first real post with these keys: that X's v2 media upload accepts them (if it answers 403 or 404 the poster tries the v1.1 upload endpoint once).
+
+**What a post costs.** The queue card shows each item's price before you post, and the Activity page records it. From X's pricing page (read 2026-12-10): "Post: Create $0.015 per request", "Post: Create (with URL) $0.200 per request". Each post of the chain is counted (the post, each thread post, the link reply): 0.20 USD when its text holds an `http(s)://` address, 0.015 USD otherwise. Set `x.costPerPost` in `config.json` to replace this with your own flat price per post. X says prices can change; the console shows the current ones. A Check reads your account once, billed by X as one "User: Read" (0.010 USD, once per UTC day for the same account).
+
+**Not confirmed** (nothing here was run against the real X yet; it follows X's docs as read on 2026-12-10): whether an attached image or video counts as "with URL"; whether a bare domain such as `example.com` (no `http`) counts as a link, in which case the shown price is too low; that the one-request image upload accepts the OAuth 2.0 token with a multipart body as documented; how X shows a 4:5 clip in the feed. The console steps above follow X's developer docs and may be worded differently in the console.
+
+`node app/scripts/x-post.mjs --job <id> --dry-run` prints the chain a queued item would send, in order, without sending anything. Each post id is saved as soon as X returns it, so a chain that fails halfway keeps what went out: **Retry** in the queue puts it back, and Post continues after the last posted id. If X answers a post with a 5xx error or times out, the item ends **failed** with "check x.com before retrying", because that post may have gone out anyway: look on x.com before you click Retry.
 
 ## Projects (optional)
 
@@ -289,10 +303,10 @@ Every post that goes out adds ONE line to `<draftsDir>/ledger.jsonl` (all projec
 `image`, `video`, `carousel` or `thread` and `cost` is `{amount, currency, why}` or `null`.
 
 - The X poster writes a line when a job ends posted: the main project, its X handle from the registry,
-  the chain's first post id and address, and the price class from `config.json` `x.costPerPost` and
-  `x.costCurrency` (default `USD`): one post is the price, a thread of n posts (link reply included)
-  is n times the price. With no `x.costPerPost`, X lines count as 0 and the page says the price is not
-  set. Set it to your own X price per post (see the X developer pricing page); nothing in shippost knows it.
+  the chain's first post id and address, and its price: X's two price classes per post sent (link
+  reply included), 0.20 USD when the text holds an http(s) address and 0.015 USD otherwise (X posting,
+  above), or a flat `config.json` `x.costPerPost` per post in `x.costCurrency` (default `USD`) when set.
+  The queue card shows the same price before posting (one function, `xCost` in `app/lib/ledger.ts`).
 - The LinkedIn poster writes a line when a run ends posted with no error (a half-posted item is rolled
   back, so it never counts). LinkedIn lines carry no cost.
 - **I posted this** (any tab, Reddit included) writes a hand line: no post id, no link, no cost.
@@ -377,7 +391,7 @@ All settings live in `config.json` (copied from `config.example.json`). Highligh
 | `output.draftsDir` | Where the dated draft files (one per run, and the app's data) live. |
 | `engine.{claudeBin,model,minGapHours,language}` | Claude binary/model, the every-2-days guard, output language. |
 | `app.theme` | `neutral` (default), `midnight`, or `neon`. |
-| `x.costPerPost`, `x.costCurrency` | Your X price per post and its currency (default `USD`), for the Activity page's posting costs. Unset = X posts count as 0, said so on the page. |
+| `x.costPerPost`, `x.costCurrency` | A flat X price per post and its currency (default `USD`), for the X queue card and the Activity page. Unset = X's own prices, 0.20 USD a post with a link and 0.015 USD any other (X posting); `x.costCurrency` alone changes nothing. |
 | `assist.terminal` | Where **Do it with Claude** opens its Claude session: `warp` (default), `terminal` (macOS Terminal.app) or `dry-run` (prints, opens nothing). |
 | `app.projectsRoot` | Where the in-app folder browser opens and "recent projects" are suggested from (default `~/Desktop/Projects`). |
 

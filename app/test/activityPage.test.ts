@@ -90,8 +90,10 @@ describe("/activity", () => {
     expect(order).toEqual(["77", "urn:li:activity:11"]);
     expect(html).toContain('data-spend="acme"');
     expect(html).not.toContain('data-spend="beta"');
-    expect(html).toMatch(/0 USD/);
-    expect(html).toMatch(/price per post is not set/);
+    // Two X posts without a link (the post and its thread post): 2 times 0.015 USD, the source said.
+    expect(html).toMatch(/0\.03 USD/);
+    expect(html.replace(/<!-- -->/g, "")).toMatch(/X posts are priced at X(&#x27;|')s pay-per-use rates read 2026-12-10: 0\.015 USD a post, 0\.20 USD when its text holds a link/);
+    expect(html).not.toMatch(/price per post is not set/);
 
     const allHtml = await render({ project: "all", channel: "reddit" });
     expect([...allHtml.matchAll(/data-post="([^"]*)"/g)].map((m) => m[1])).toEqual([""]);

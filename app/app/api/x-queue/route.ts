@@ -14,6 +14,8 @@ import { STALE_MS } from "@/lib/runLock";
 import { comfyBaseUrl } from "@/lib/comfy";
 import { spawnDetached } from "@/lib/spawnDetached";
 import { X_LIMIT, xLength } from "@/lib/xText";
+import { readKeysFile, xAuthOf } from "@/lib/xKeys";
+import { xChainTexts, xCost } from "@/lib/ledger";
 import {
   imagesFor,
   isQueueId,
@@ -36,21 +38,26 @@ export const dynamic = "force-dynamic";
 //  - POST {action: "trigger", id, image} posts that item, with candidate `image` or none;
 //  - POST {action: "requeue", id} puts a failed item back, keeping the ids already posted;
 //  - POST {action: "check"} runs `x-post.mjs --check` and answers with its line;
-//  - GET lists the X items, and whether the keys file exists (never what it holds).
+//  - GET lists the X items, each with its X price before posting, and whether the keys file holds a
+//    complete set (never what it holds).
 
 const CH = "x" as const;
 const MAX_THREAD = 5;
 const validOption = (n: number) => Number.isInteger(n) && n >= 1 && n <= 99;
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 const keysFile = () => path.join(os.homedir(), ".shippost", "x-keys.json");
-/** The keys file holds the four keys x-post.mjs needs. Their values never leave this function. */
-function keysReady(): boolean {
-  try {
-    const k = JSON.parse(fs.readFileSync(keysFile(), "utf8"));
-    return ["apiKey", "apiSecret", "accessToken", "accessSecret"].every((f) => typeof k?.[f] === "string" && k[f].trim() !== "");
-  } catch {
-    return false;
-  }
+/**
+ * The keys file holds a complete set x-post.mjs can post with: OAuth 2.0's clientId, clientSecret and
+ * refreshToken, or OAuth 1.0a's four keys (lib/xKeys.ts). Their values never leave this function.
+ */
+const keysReady = (): boolean => xAuthOf(readKeysFile(keysFile())) !== null;
+/** What an item costs on X before it is posted: the ledger's own price function (lib/ledger.ts xCost). */
+function pricer() {
+  const cfg = { x: loadConfig().x };
+  return (i: QueueItem) => {
+    const { amount, currency } = xCost(cfg, xChainTexts(i));
+    return { amount, currency };
+  };
 }
 const poster = () => path.join(loadConfig().resolved.repoRoot, "app", "scripts", "x-post.mjs");
 
@@ -239,9 +246,10 @@ function check(): Promise<NextResponse> {
 export async function GET(req: Request) {
   // Another project (lib/brands.ts): its own queue, read only, and whether its keys file exists.
   const brand = brandArg(req);
+  const priceOf = pricer();
   if (brand)
     return NextResponse.json({
-      items: listQueue(CH, brand).map((i) => ({ ...i, images: [], render: null })),
+      items: listQueue(CH, brand).map((i) => ({ ...i, images: [], render: null, price: priceOf(i) })),
       hasKeys: fs.existsSync(keysFileFor(brand, "x")),
     });
   const items = listQueue(CH);
@@ -253,7 +261,7 @@ export async function GET(req: Request) {
     recordPick({ date: item.draft, option: item.option, pillar: item.pillar ?? "", topic: item.topic ?? "", companyPost: item.text, channel: CH });
   }
   return NextResponse.json({
-    items: items.map((i) => ({ ...i, images: imagesFor(i.id, CH), render: readRenderState(i.id, CH) })),
+    items: items.map((i) => ({ ...i, images: imagesFor(i.id, CH), render: readRenderState(i.id, CH), price: priceOf(i) })),
     hasKeys: keysReady(),
   });
 }

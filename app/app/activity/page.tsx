@@ -3,7 +3,7 @@ import { loadConfig } from "@/lib/config";
 import { defaultBrandId, getBrand, listBrands, type Brand } from "@/lib/brands";
 import { currentBrandId } from "@/lib/currentBrand";
 import { listQueue } from "@/lib/linkedinQueue";
-import { appendLedger, backfillLines, readLedger, type LedgerLine } from "@/lib/ledger";
+import { appendLedger, backfillLines, readLedger, X_PRICE, type LedgerLine } from "@/lib/ledger";
 import { accountRows, formatMoney, newestFirst, spendOf } from "@/lib/activity";
 import { CHANNELS, CHANNEL_LABEL, isChannel } from "@/lib/channelMeta";
 
@@ -24,7 +24,7 @@ function backfill(draftsDir: string): void {
   for (const line of backfillLines(readLedger(draftsDir), listQueue("linkedin"), listQueue("x"), ctx)) appendLedger(draftsDir, line);
 }
 
-/** The config fields the lines read: the X price (`x.costPerPost`, `x.costCurrency`) and the LinkedIn fallback names. */
+/** The config fields the lines read: the X price override (`x.costPerPost`, `x.costCurrency`) and the LinkedIn fallback names. */
 function rawConfig() {
   const c = loadConfig();
   return { x: c.x, brand: { linkedinPageUrl: c.brand.linkedinPageUrl }, author: { name: c.author.name } };
@@ -207,7 +207,11 @@ function SpendBlock({ brand, lines, now }: { brand: Brand; lines: LedgerLine[]; 
           </div>
         )}
       </dl>
-      {s.priceUnset && <p className="mt-2 text-xs text-muted">Some X posts count as 0: the price per post is not set in the config (x.costPerPost).</p>}
+      {lines.some((l) => l.channel === "x") && (
+        <p className="mt-2 text-xs text-muted">
+          X posts are priced at X&apos;s pay-per-use rates read {X_PRICE.readOn}: {X_PRICE.post} {X_PRICE.currency} a post, {X_PRICE.withUrl.toFixed(2)} {X_PRICE.currency} when its text holds a link (config x.costPerPost overrides).
+        </p>
+      )}
     </div>
   );
 }

@@ -13,7 +13,6 @@ import {
   readLedger,
   xCost,
   xLine,
-  X_PRICE_UNSET,
   type LedgerLine,
 } from "@/lib/ledger";
 import { accountRows, formatMoney, newestFirst, spendOf } from "@/lib/activity";
@@ -101,11 +100,21 @@ describe("what a post is and what it cost", () => {
     expect(kindOf("/a/b-v1.png", 3)).toBe("thread");
   });
 
-  it("X price unset: amount 0, said so; set: the price class", () => {
-    expect(xCost({}, 1)).toEqual({ amount: 0, currency: "USD", why: X_PRICE_UNSET });
-    expect(xCost({ x: { costPerPost: "0.01" } }, 1).why).toBe(X_PRICE_UNSET);
-    expect(xCost({ x: { costPerPost: 0.01, costCurrency: "eur" } }, 1)).toEqual({ amount: 0.01, currency: "EUR", why: "single post at 0.01 EUR per post" });
-    const t = xCost({ x: { costPerPost: 0.01 } }, 4);
+  it("X price: 0.20 USD a post whose text holds an http(s) URL, 0.015 USD any other, summed; the config overrides with a flat price", () => {
+    const one = xCost({}, ["just text"]);
+    expect([one.amount, one.currency]).toEqual([0.015, "USD"]);
+    expect(one.why).toMatch(/1 post: 1 without at 0\.015 USD/);
+    expect(xCost({}, ["read https://example.com/a"]).amount).toBe(0.2);
+    expect(xCost({}, ["see http://example.com"]).amount).toBe(0.2);
+    // A bare domain or the word "https" is not an address.
+    expect(xCost({}, ["example.com and https alone"]).amount).toBe(0.015);
+    const chain = xCost({}, ["post", "thread two", "https://example.com/link"]);
+    expect(chain.amount).toBe(0.23);
+    expect(chain.why).toMatch(/3 posts: 1 with a URL at 0\.20, 2 without at 0\.015 USD/);
+    // A non-number price is not an override: the two classes apply.
+    expect(xCost({ x: { costPerPost: "0.01" } }, ["a"]).amount).toBe(0.015);
+    expect(xCost({ x: { costPerPost: 0.01, costCurrency: "eur" } }, ["a https://example.com"])).toEqual({ amount: 0.01, currency: "EUR", why: "single post at 0.01 EUR per post" });
+    const t = xCost({ x: { costPerPost: 0.01 } }, ["a", "b", "c", "d"]);
     expect(t.amount).toBe(0.04);
     expect(t.why).toMatch(/thread of 4 posts/);
   });
@@ -141,6 +150,10 @@ describe("lines from queue items (the posters' seam and the backfill)", () => {
     const l = xLine(x, { ...ctx, cfg: { x: { costPerPost: 0.01 } } })!;
     expect([l.postId, l.url, l.account, l.kind, l.cost?.amount]).toEqual(["5", "https://x.com/i/status/5", "acme", "text", 0.02]);
     expect(xLine({ ...x, thread: ["a"], xIds: ["5", "6", "7"] }, ctx)!.kind).toBe("thread");
+    // No override: the default classes, the link reply priced with a URL.
+    expect(xLine({ ...x, comment: "https://example.com/l" }, ctx)!.cost).toMatchObject({ amount: 0.215, currency: "USD" });
+    // More ids than texts left on the item: each extra id is one more post without a URL.
+    expect(xLine({ ...x, comment: "", xIds: ["5", "6"] }, ctx)!.cost?.amount).toBe(0.03);
     expect(xLine({ ...x, status: "failed" }, ctx)).toBeNull();
   });
 
@@ -203,9 +216,7 @@ describe("activity summaries", () => {
     const s = spendOf(lines, now);
     expect(s.month).toEqual({ USD: 0.01, EUR: 3 });
     expect(s.total).toEqual({ USD: 0.03, EUR: 3 });
-    expect(s.priceUnset).toBe(false);
     expect(formatMoney(s.total)).toBe("3 EUR · 0.03 USD");
     expect(formatMoney({})).toBe("nothing");
-    expect(spendOf([line({ cost: { amount: 0, currency: "USD", why: X_PRICE_UNSET } })], now).priceUnset).toBe(true);
   });
 });

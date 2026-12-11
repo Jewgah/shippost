@@ -159,22 +159,52 @@ export function kindOf(asset: string | null | undefined, posts = 1): LedgerKind 
   return "image";
 }
 
-/** The `why` of an X line when the price per post is not set: the Spend block says so instead of showing a free post. */
-export const X_PRICE_UNSET = "X price per post not set in the config (x.costPerPost): counted as 0";
+/**
+ * X's pay-per-use prices, per post created (docs.x.com x-api/getting-started/pricing, read 2026-12-10):
+ * "Post: Create $0.015 per request", "Post: Create (with URL) $0.200 per request". Whether attached
+ * media counts as "with URL" is NOT stated there: only a link in the text is counted here.
+ */
+export const X_PRICE = { post: 0.015, withUrl: 0.2, currency: "USD", readOn: "2026-12-10" } as const;
+
+/** PURE. The text holds an http(s) address (X's "with URL" price class). */
+export const hasUrl = (text: string) => /https?:\/\/\S/i.test(text);
+
+const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
 
 /**
- * PURE. The X price class of a job that sent `n` posts (the post, its thread, its link reply: each is
- * one post on X). From the config's `x.costPerPost` and `x.costCurrency` (default "USD"); nothing
- * here knows X's real price.
+ * PURE. The ONE X price function, for the ledger line and the queue card: what the posts of a job
+ * cost (the post, each thread post, the link reply: each is one post on X). Default: X's two price
+ * classes per post (X_PRICE). Config `x.costPerPost` (a number >= 0) overrides with a flat price per
+ * post, in `x.costCurrency` (default "USD").
  */
-export function xCost(cfg: unknown, n: number): LedgerCost {
+export function xCost(cfg: unknown, texts: string[]): LedgerCost {
   const x = ((cfg as Record<string, unknown> | null)?.x ?? {}) as Record<string, unknown>;
-  const currency = typeof x.costCurrency === "string" && x.costCurrency.trim() ? x.costCurrency.trim().toUpperCase() : "USD";
+  const posts = Math.max(1, texts.length);
   const price = x.costPerPost;
-  const posts = Math.max(1, Math.floor(n));
-  if (typeof price !== "number" || !Number.isFinite(price) || price < 0) return { amount: 0, currency, why: X_PRICE_UNSET };
-  const amount = Math.round(price * posts * 1e6) / 1e6;
-  return { amount, currency, why: posts === 1 ? `single post at ${price} ${currency} per post` : `thread of ${posts} posts: ${posts} times ${price} ${currency}` };
+  if (typeof price === "number" && Number.isFinite(price) && price >= 0) {
+    const currency = typeof x.costCurrency === "string" && x.costCurrency.trim() ? x.costCurrency.trim().toUpperCase() : "USD";
+    return {
+      amount: round6(price * posts),
+      currency,
+      why: posts === 1 ? `single post at ${price} ${currency} per post` : `thread of ${posts} posts: ${posts} times ${price} ${currency}`,
+    };
+  }
+  const withUrl = texts.filter((t) => hasUrl(t)).length;
+  const plain = posts - withUrl;
+  const parts = [
+    withUrl ? `${withUrl} with a URL at ${X_PRICE.withUrl.toFixed(2)}` : "",
+    plain ? `${plain} without at ${X_PRICE.post}` : "",
+  ].filter(Boolean);
+  return {
+    amount: round6(withUrl * X_PRICE.withUrl + plain * X_PRICE.post),
+    currency: X_PRICE.currency,
+    why: `${posts === 1 ? "1 post" : `${posts} posts`}: ${parts.join(", ")} ${X_PRICE.currency} (X prices read ${X_PRICE.readOn})`,
+  };
+}
+
+/** PURE. The texts an X queue item sends, in chain order: the post, the thread, the link reply. Empty ones dropped. */
+export function xChainTexts(item: { text?: unknown; thread?: unknown; comment?: unknown }): string[] {
+  return [item.text, ...(Array.isArray(item.thread) ? item.thread : []), item.comment].filter(nonEmpty).map((t) => (t as string).trim());
 }
 
 // --- the project that posts (the posters run outside Next, so they read the registry here) ---
@@ -292,7 +322,9 @@ export function xLine(item: QueueLike, ctx: LineContext): LedgerLine | null {
   const ids = Array.isArray(item.xIds) ? item.xIds.map(String).filter(Boolean) : [];
   if (item.status !== "posted" || !ids.length) return null;
   const thread = Array.isArray(item.thread) ? item.thread.filter(nonEmpty).length : 0;
-  const chain = (nonEmpty(item.text) ? 1 : 0) + thread + (nonEmpty(item.comment) ? 1 : 0);
+  // Each id is one post sent; an id with no text left on the item is priced as a post without a URL.
+  const texts = xChainTexts(item);
+  while (texts.length < ids.length) texts.push("");
   return {
     at: str(item.postedAt) || new Date().toISOString(),
     brand: ctx.brand,
@@ -303,7 +335,7 @@ export function xLine(item: QueueLike, ctx: LineContext): LedgerLine | null {
     draft: str(item.draft),
     option: opt(item.option),
     kind: kindOf(str(item.asset), 1 + thread),
-    cost: xCost(ctx.cfg, Math.max(chain, ids.length)),
+    cost: xCost(ctx.cfg, texts),
   };
 }
 
