@@ -14,6 +14,8 @@ export interface AccountLine {
   loginEmail?: string;
   sharedFrom?: string;
   as?: string;
+  /** The project will never have this social. */
+  notPlanned?: boolean;
 }
 export interface ProjectAccounts {
   id: string;
@@ -36,7 +38,7 @@ export function statusLabel(a: AccountLine): string {
   if (a.status === "connected") return "connected";
   if (a.status === "unchecked") return "keys present, not checked";
   if (a.status === "created") return "created, not connected";
-  return "no account yet";
+  return a.notPlanned ? "not planned" : "no account yet";
 }
 
 export const STATUS_PILL: Record<AccountStatus, string> = {
@@ -112,7 +114,7 @@ export default function AccountsTable({ projects }: { projects: ProjectAccounts[
                       <span className={`inline-block rounded-full border px-2 py-0.5 text-xs ${STATUS_PILL[line.status]}`}>
                         {shared ? "personal account" : statusLabel(line)}
                       </span>
-                      {shared && <span className="ml-1 text-xs text-muted">{from ? `of ${from.name}, ${statusLabel(line)}` : "(source project not found)"}</span>}
+                      {shared && <span className="ml-1 text-xs text-muted">{from ? `of ${from.name}, ${statusLabel({ ...line, notPlanned: false })}` : "(source project not found)"}</span>}
                     </td>
                     <td className="col-start-2 min-w-0 break-words sm:py-2 sm:pr-2">
                       {id && <span className="font-mono text-xs text-fg">{id}</span>}

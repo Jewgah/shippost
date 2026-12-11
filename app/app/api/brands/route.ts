@@ -14,6 +14,7 @@ import {
   listBrands,
   recordCheck,
   removeBrand,
+  setPlanned,
   updateAccount,
   updateBrand,
   upsertCampaign,
@@ -35,6 +36,8 @@ export const dynamic = "force-dynamic";
 //    sets or clears one social's public fields (lib/brands.ts updateAccount, never keysFile);
 //    PATCH {id, campaign: {name, status, budget, currency, endsOn?, url?}} adds an ad campaign or
 //    updates the one with the same name (lib/brands.ts upsertCampaign), until SP-ADS reads them from Meta;
+//    PATCH {id, channel, planned: false} marks a social the project will never have as not planned
+//    (409 when it already has an account or a keys file), {planned: true} plans it again (lib/brands.ts setPlanned);
 //    DELETE ?id= removes (not the main one, and not while it has posts queued). Its drafts and keys stay on disk.
 // Key values never appear in a response: posters print a handle, the registry holds public ids only.
 // The login email is not public: a GET from another site gets the list without it.
@@ -94,8 +97,12 @@ export async function PATCH(req: Request) {
   const b = await body(req);
   if (!b) return bad("invalid JSON body");
   if (b.campaign !== undefined) {
-    if (["channel", "account", "name", "siteUrl", "repos", "managedBy"].some((k) => b[k] !== undefined)) return bad("change a campaign on its own, not with other fields");
+    if (["channel", "account", "planned", "name", "siteUrl", "repos", "managedBy"].some((k) => b[k] !== undefined)) return bad("change a campaign on its own, not with other fields");
     return answer(upsertCampaign({ id: b.id, campaign: b.campaign }));
+  }
+  if (b.planned !== undefined) {
+    if (["account", "name", "siteUrl", "repos", "managedBy"].some((k) => b[k] !== undefined)) return bad("change whether a social is planned on its own, not with other fields");
+    return answer(setPlanned({ id: b.id, channel: b.channel, planned: b.planned }));
   }
   if (b.channel !== undefined || b.account !== undefined) {
     if (["name", "siteUrl", "repos", "managedBy"].some((k) => b[k] !== undefined)) return bad("change a project or one of its accounts, not both at once");

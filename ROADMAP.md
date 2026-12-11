@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(projects): a social a project will never have is "not planned", not a gap (2026-12-11)
+
+**Problem:** Several products will never have a LinkedIn account, yet every card counted five socials and told them "Next: create the LinkedIn account", and nothing stopped a post being queued for a social that will never exist.
+
+**Solution:** A project now keeps a list of the socials it will never have, `notPlanned` in `brands.json` (absent when empty, so a registry with nothing marked is written exactly as before). `PATCH /api/brands {id, channel, planned: false}` marks one, `{planned: true}` brings it back; any other flag of that project, and the same social of another project, are left alone. A social that has an account (marked created, borrowed through `sharedFrom`, or a keys file: `keys/<id>/<channel>.json`, the main project's `x-keys.json` or its LinkedIn session) is refused with a 409 and nothing written, and an account PATCH that marks a not-planned social created or borrowed is refused too ("plan it first"). The flag lives in the parser, so it survives every other registry write. On the Projects card a not-planned social is one muted "not planned" line with no checks and no link, and a small **plan it** button; a line with no account gets a small **not needed** button; neither button is ever on a card someone else runs. Not-planned socials are left out of "n of m plugged", of the page total and of the next step. All accounts and Settings say "not planned" instead of "no account yet". The queues refuse it with a 409 naming the reason (`refuseNotPlanned` in `app/lib/guard.ts`): every POST of `/api/queue` for that social, every POST of `/api/linkedin` but the login, every POST of `/api/x-queue` but the check. Removing a queued item still works.
+
+**Files changed:** `app/lib/{brands,dashboard,guard}.ts`, `app/app/api/{brands,queue,x-queue,linkedin}/route.ts`, `app/components/{ProjectsDashboard,AccountsTable,PlanToggle}.tsx`, `app/test/{brands,dashboard}.test.ts`, `README.md`, `ROADMAP.md`
+
 ## feat(projects): a Projects dashboard, one card per project with what is plugged and what is running (2026-12-11)
 
 **Problem:** Following which socials of which project were plugged, and which ad campaign was running, meant opening Settings project by project; campaigns were written down nowhere.

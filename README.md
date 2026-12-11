@@ -213,7 +213,7 @@ Posting from the X queue goes through the official X API with your own developer
 One install can draft for several projects: your own brand, a portfolio, a single product. With no
 registry the app has one project, built from `config.json` `brand`, and works exactly as before.
 
-- The registry is `~/.shippost/brands.json`: `{ "default": "<main id>", "brands": [ { "id", "name", "kind", "siteUrl", "repos", "accounts", "managedBy"?, "ads"?, "campaigns"? } ] }`.
+- The registry is `~/.shippost/brands.json`: `{ "default": "<main id>", "brands": [ { "id", "name", "kind", "siteUrl", "repos", "accounts", "managedBy"?, "ads"?, "campaigns"?, "notPlanned"? } ] }`.
   Add, rename or remove projects in **Settings, Projects and accounts**; the file can also be edited by hand.
 - `id` is 1 to 40 of `a-z`, `0-9` and `-`. `kind` is `portfolio` (drafts from every postable repo),
   `product` (drafts from its own `repos` only, each one also on the allowlist) or `personal`.
@@ -238,6 +238,13 @@ registry the app has one project, built from `config.json` `brand`, and works ex
   (keys connected), the page totals them, and each card ends with one next step: create the first
   missing account, connect the first unconnected one, send a first post, start a paused campaign
   (on a project someone else runs, the step is said as theirs).
+- A social a project will never have (no LinkedIn for a consumer app) is marked **not planned**: the
+  card's small **not needed** button on a line with no account, or
+  `PATCH /api/brands {id, channel, planned: false}` (`planned: true` brings it back). It is stored as
+  `"notPlanned": ["linkedin"]` on the project. The card then shows one muted "not planned" line with a
+  **plan it** button, leaves it out of "n of m plugged", of the page total and of the next step, and
+  All accounts says "not planned". A social that already has an account or a keys file cannot be
+  marked, and every queue refuses to add, approve or post on a not-planned social, saying why.
 - Ad campaigns are typed by hand until they are read from Meta: the card's small form, or
   `PATCH /api/brands {id, campaign: {name, status, budget, currency, endsOn?, url?}}`. `status` is
   `draft`, `paused`, `running` or `ended`; `budget` a positive number; `endsOn` a `YYYY-MM-DD` day; `url`

@@ -14,6 +14,8 @@ export interface DashAccount {
   /** The social's poster has a `--check` (lib/brands.ts CHECKABLE). */
   canCheck: boolean;
   sharedFrom?: string;
+  /** The project will never have this social: shown as "not planned", never counted as a gap. */
+  notPlanned?: boolean;
 }
 export interface DashCampaign {
   name: string;
@@ -43,6 +45,8 @@ export interface DashLine {
   unchecked: boolean;
   /** The project whose account this line borrows, when it borrows one. */
   sharedFrom?: { id: string; name?: string };
+  /** The project will never have this social: left out of the count and of the next step. */
+  notPlanned?: true;
 }
 
 export interface DashCard {
@@ -72,6 +76,8 @@ export function lineOf(p: DashProject, social: { id: string; label: string }, al
     posted: (posts?.[social.id] ?? 0) > 0,
     unchecked: a.status === "unchecked" && !connected,
     ...(own.sharedFrom ? { sharedFrom: src ? { id: src.id, name: src.name } : { id: own.sharedFrom } } : {}),
+    // The project's own plan, never the lending project's.
+    ...(own.notPlanned ? { notPlanned: true as const } : {}),
   };
 }
 
@@ -87,13 +93,17 @@ export function nextStepOf(lines: DashLine[], campaigns: DashCampaign[] = [], ma
   if (silent) return `${next} send a first post on ${silent.label}.`;
   const paused = campaigns.find((c) => c.status === "paused");
   if (paused) return `${next} start the paused campaign "${paused.name}".`;
-  return "Everything is plugged: nothing to do here.";
+  return lines.length ? "Everything is plugged: nothing to do here." : "No social is planned for this project: nothing to do here.";
 }
 
-/** PURE. A project's card. `posts` is the count of posts sent per social, from the ledger once it exists. */
+/**
+ * PURE. A project's card. `posts` is the count of posts sent per social, from the ledger once it exists.
+ * A not-planned social keeps its line but is left out of "n of m plugged" and of the next step.
+ */
 export function cardOf(p: DashProject, all: DashProject[], posts?: Partial<Record<string, number>>): DashCard {
   const lines = DASH_SOCIALS.map((s) => lineOf(p, s, all, posts));
-  return { project: p, lines, plugged: lines.filter((l) => l.connected).length, total: lines.length, nextStep: nextStepOf(lines, p.campaigns, p.managedBy) };
+  const planned = lines.filter((l) => !l.notPlanned);
+  return { project: p, lines, plugged: planned.filter((l) => l.connected).length, total: planned.length, nextStep: nextStepOf(planned, p.campaigns, p.managedBy) };
 }
 
 /** PURE. The main project first, projects run by someone else last, registry order otherwise. */

@@ -62,6 +62,22 @@ describe("dashboard cards (pure)", () => {
     expect([reddit.created, reddit.connected, reddit.sharedFrom?.name]).toEqual([true, true, "Main"]);
   });
 
+  it("SP-PLAN: a not-planned social keeps its line but leaves the count and the next step", () => {
+    const c = cardOf(project({ accounts: { ...allOf("missing"), linkedin: acc("missing", { notPlanned: true }), x: acc("connected") } }), []);
+    expect(c.lines).toHaveLength(5);
+    expect(c.lines[0].notPlanned).toBe(true);
+    expect([c.plugged, c.total]).toEqual([1, 4]);
+    expect(c.nextStep).toMatch(/create the Facebook account/);
+    const managed = cardOf(project({ managedBy: "a partner", accounts: { ...allOf("connected"), linkedin: acc("missing", { notPlanned: true }), x: acc("missing") } }), []);
+    expect(managed.nextStep).toBe("Next, for a partner: create the X account.");
+    const none = cardOf(project({ accounts: allOf("connected") }), []);
+    expect(none.lines.some((l) => "notPlanned" in l), "nothing marked: lines as before").toBe(false);
+    expect(none.total).toBe(5);
+    const nothing = cardOf(project({ accounts: Object.fromEntries(SOCIALS.map((s) => [s, acc("missing", { notPlanned: true })])) }), []);
+    expect([nothing.plugged, nothing.total]).toEqual([0, 0]);
+    expect(nothing.nextStep).toMatch(/No social is planned/);
+  });
+
   it("never checks post sent without a ledger count", () => {
     const c = cardOf(project({ accounts: allOf("connected") }), []);
     expect(c.lines.every((l) => !l.posted)).toBe(true);

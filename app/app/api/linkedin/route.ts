@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { loadConfig } from "@/lib/config";
-import { blockCrossSite, refuseManaged, refuseOtherProject } from "@/lib/guard";
+import { blockCrossSite, refuseManaged, refuseNotPlanned, refuseOtherProject } from "@/lib/guard";
 import { isDraftId } from "@/lib/draftId";
 import { parseDraft } from "@/lib/draftParser";
 import { defaultComment, defaultPageComment } from "@/lib/firstComment";
@@ -106,15 +106,23 @@ export async function POST(req: Request) {
   if (blocked) return blocked;
   const managed = refuseManaged(req);
   if (managed) return managed;
-  const other = refuseOtherProject(req);
-  if (other) return other;
 
   let b: Record<string, unknown> = {};
   try {
-    b = (await req.json()) as Record<string, unknown>;
+    const parsed = await req.json();
+    if (parsed && typeof parsed === "object") b = parsed as Record<string, unknown>;
   } catch {
     /* validated below */
   }
+  // A project that marked LinkedIn not planned: nothing is added, approved or posted, whichever
+  // project it is (before refuseOtherProject, so the reason given is this one). The login and an
+  // un-approve stay open.
+  if (b.action !== "login" && !(b.action === "approve" && b.approved === false)) {
+    const notPlanned = refuseNotPlanned(req, "linkedin");
+    if (notPlanned) return notPlanned;
+  }
+  const other = refuseOtherProject(req);
+  if (other) return other;
   if (b.action === "login") return login();
   if (b.action === "mode") return switchMode(b);
   if (b.action === "requeue") return requeue(b);

@@ -1,7 +1,9 @@
 // The Projects dashboard (app/projects/page.tsx): one card per project, each social a line of three
 // read-only checks, the ads, and one next step. Server-rendered from cards worked out in
-// lib/dashboard.ts; only the campaign form is interactive, and a project run by someone else has none.
+// lib/dashboard.ts; only the campaign form and the plan buttons ("plan it", "not needed") are
+// interactive, and a project run by someone else has none of them.
 import CampaignForm from "./CampaignForm";
+import PlanToggle from "./PlanToggle";
 import { safeHref } from "./AccountsTable";
 import { formatAmount, type DashCampaign, type DashCard, type DashLine } from "@/lib/dashboard";
 
@@ -35,18 +37,32 @@ function Check({ on, name, label }: { on: boolean; name: string; label: string }
   );
 }
 
-function Line({ l, projectId }: { l: DashLine; projectId: string }) {
+function Line({ l, projectId, managed }: { l: DashLine; projectId: string; managed: boolean }) {
+  // A social the project will never have: one muted line, no checks, not a gap.
+  if (l.notPlanned)
+    return (
+      <li data-social={l.channel} className="flex flex-wrap items-baseline justify-between gap-x-2 py-2">
+        <span className="text-sm font-medium text-muted">{l.label}</span>
+        <span className="inline-flex flex-wrap items-baseline gap-x-1 text-xs text-muted">
+          not planned
+          {!managed && <PlanToggle projectId={projectId} channel={l.channel} planned label="plan it" ariaLabel={`plan it: ${l.label}`} />}
+        </span>
+      </li>
+    );
   return (
     <li data-social={l.channel} className="py-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
         <span className="text-sm font-medium text-fg">{l.label}</span>
         {!l.created ? (
-          <a
-            href={`/settings#acc-${projectId}-${l.channel}`}
-            className="cursor-pointer text-xs text-accent underline-offset-2 transition-colors duration-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          >
-            no account yet: add it
-          </a>
+          <span className="inline-flex flex-wrap items-baseline gap-x-1">
+            <a
+              href={`/settings#acc-${projectId}-${l.channel}`}
+              className="cursor-pointer text-xs text-accent underline-offset-2 transition-colors duration-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              no account yet: add it
+            </a>
+            {!managed && !l.sharedFrom && <PlanToggle projectId={projectId} channel={l.channel} planned={false} label="not needed" ariaLabel={`not needed: ${l.label}`} />}
+          </span>
         ) : l.sharedFrom ? (
           <span className="text-xs text-muted">account of {l.sharedFrom.name ?? `${l.sharedFrom.id} (not found)`}</span>
         ) : l.unchecked ? (
@@ -122,13 +138,13 @@ export default function ProjectsDashboard({ cards }: { cards: DashCard[] }) {
                   <span className="rounded-full border border-amber-500/40 px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">run by {p.managedBy}</span>
                 )}
               </h2>
-              <span data-plugged className={`shrink-0 font-mono text-xs ${card.plugged === card.total ? "text-green-600 dark:text-green-400" : "text-muted"}`}>
+              <span data-plugged className={`shrink-0 font-mono text-xs ${card.total > 0 && card.plugged === card.total ? "text-green-600 dark:text-green-400" : "text-muted"}`}>
                 {card.plugged} of {card.total} plugged
               </span>
             </header>
             <ul className="mt-2 divide-y divide-border">
               {card.lines.map((l) => (
-                <Line key={l.channel} l={l} projectId={p.id} />
+                <Line key={l.channel} l={l} projectId={p.id} managed={Boolean(p.managedBy)} />
               ))}
             </ul>
             <Ads card={card} />

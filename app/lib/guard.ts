@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { brandArg, brandFromRequest, getBrand } from "./brands";
+import { brandArg, brandFromRequest, getBrand, isNotPlanned } from "./brands";
+import { CHANNEL_LABEL, type Channel } from "./channelMeta";
 
 /**
  * Blocks drive-by cross-site requests (CSRF) to mutating routes.
@@ -38,6 +39,19 @@ export function refuseManaged(req: Request): NextResponse | null {
   if (!brand?.managedBy) return null;
   return NextResponse.json(
     { error: `${brand.name}'s socials are managed by ${brand.managedBy}: this project is tracked here, never posted from here` },
+    { status: 409 }
+  );
+}
+
+/**
+ * The selected project will never have this social (`notPlanned` in brands.json, set on the Projects
+ * page): nothing is queued, approved or posted for it. Answers 409 naming the reason. Null to proceed.
+ */
+export function refuseNotPlanned(req: Request, channel: Channel): NextResponse | null {
+  const brand = getBrand(brandFromRequest(req));
+  if (!isNotPlanned(brand, channel)) return null;
+  return NextResponse.json(
+    { error: `${CHANNEL_LABEL[channel]} is not planned for ${brand!.name}: plan it again on the Projects page first` },
     { status: 409 }
   );
 }

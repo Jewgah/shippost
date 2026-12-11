@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { loadConfig } from "@/lib/config";
-import { blockCrossSite, refuseManaged, refuseOtherProject } from "@/lib/guard";
+import { blockCrossSite, refuseManaged, refuseNotPlanned, refuseOtherProject } from "@/lib/guard";
 import { isDraftId } from "@/lib/draftId";
 import { parseDraft } from "@/lib/draftParser";
 import { recordPick } from "@/lib/voice";
@@ -87,18 +87,25 @@ export async function POST(req: Request) {
   if (blocked) return blocked;
   const managed = refuseManaged(req);
   if (managed) return managed;
-  const other = refuseOtherProject(req);
-  if (other) return other;
 
   let b: Record<string, unknown> = {};
   try {
-    b = (await req.json()) as Record<string, unknown>;
+    const parsed = await req.json();
+    if (parsed && typeof parsed === "object") b = parsed as Record<string, unknown>;
   } catch {
     /* validated below */
   }
+  // A project that marked X not planned: nothing is added, posted or put back, whichever project it
+  // is (before refuseOtherProject, so the reason given is this one). The keys check stays open.
+  if (b.action !== "check") {
+    const notPlanned = refuseNotPlanned(req, CH);
+    if (notPlanned) return notPlanned;
+  }
+  const other = refuseOtherProject(req);
+  if (other) return other;
+  if (b.action === "check") return check();
   if (b.action === "trigger") return trigger(b);
   if (b.action === "requeue") return requeue(b);
-  if (b.action === "check") return check();
   if (b.action !== undefined) return bad("unknown action");
   return addToQueue(b);
 }

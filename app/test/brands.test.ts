@@ -338,3 +338,128 @@ describe("plan-review fixes", () => {
     expect(res.status).toBe(409);
   });
 });
+
+describe("SP-PLAN: a social a project will never have is not planned", () => {
+  const acmeCookie = { cookie: "shippost-brand=acme" };
+  const reg = () => JSON.parse(fs.readFileSync(brandsJson(), "utf8"));
+  const brandIn = (id: string) => reg().brands.find((b: { id: string }) => b.id === id);
+  const seed = () =>
+    writeRegistry({
+      default: "test-brand",
+      brands: [
+        { id: "test-brand", name: "Test Brand" },
+        { id: "acme", name: "Acme", accounts: { x: { handle: "acme", created: true }, reddit: { sharedFrom: "test-brand" } } },
+        { id: "beta", name: "Beta" },
+      ],
+    });
+
+  it("PATCH planned false/true: stored per project and social, kept by every other write, refused on a social with an account", async () => {
+    seed();
+    const { PATCH, POST, DELETE } = await import("@/app/api/brands/route");
+    expect((await PATCH(req("PATCH", { id: "acme", channel: "linkedin", planned: false }))).status).toBe(200);
+    expect((await PATCH(req("PATCH", { id: "acme", channel: "facebook", planned: false }))).status).toBe(200);
+    expect(brandIn("acme").notPlanned).toEqual(["linkedin", "facebook"]);
+    expect(brandIn("beta").notPlanned, "another project's same social is untouched").toBeUndefined();
+
+    // Every other registry write keeps the flag.
+    expect((await PATCH(req("PATCH", { id: "acme", name: "Acme Two" }))).status).toBe(200);
+    expect((await PATCH(req("PATCH", { id: "acme", channel: "x", account: { url: "https://x.com/acme" } }))).status).toBe(200);
+    expect((await PATCH(req("PATCH", { id: "acme", campaign: { name: "Launch", status: "draft", budget: 10, currency: "EUR" } }))).status).toBe(200);
+    expect((await PATCH(req("PATCH", { id: "acme", managedBy: "a partner" }))).status).toBe(200);
+    expect((await PATCH(req("PATCH", { id: "acme", managedBy: "" }))).status).toBe(200);
+    expect((await POST(req("POST", { id: "gamma", name: "Gamma", kind: "product" }))).status).toBe(200);
+    expect((await PATCH(req("PATCH", { id: "gamma", name: "Gamma Two" }))).status).toBe(200);
+    expect((await DELETE(req("DELETE", undefined, { query: "?id=gamma" }))).status).toBe(200);
+    expect(brandIn("acme").notPlanned).toEqual(["linkedin", "facebook"]);
+
+    // Refusals leave brands.json byte for byte.
+    fs.mkdirSync(path.join(home, ".shippost", "keys", "acme"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".shippost", "keys", "acme", "instagram.json"), "{}");
+    const before = readBytes();
+    for (const [body, status] of [
+      [{ id: "acme", channel: "x", planned: false }, 409], // created
+      [{ id: "acme", channel: "instagram", planned: false }, 409], // keys file
+      [{ id: "acme", channel: "reddit", planned: false }, 409], // borrows an account
+      [{ id: "acme", channel: "linkedin", planned: "no" }, 400],
+      [{ id: "acme", channel: "tiktok", planned: false }, 400],
+      [{ id: "nope", channel: "linkedin", planned: false }, 404],
+      [{ id: "acme", channel: "linkedin", planned: false, name: "Mixed" }, 400],
+      [{ id: "acme", channel: "linkedin", account: { created: true } }, 409], // plan it first
+    ] as const) {
+      const res = await PATCH(req("PATCH", body));
+      expect(res.status, JSON.stringify(body)).toBe(status);
+    }
+    expect((await PATCH(req("PATCH", { id: "acme", channel: "x", planned: false }, { headers: { "sec-fetch-site": "cross-site" } }))).status).toBe(403);
+    expect(readBytes()?.equals(before!)).toBe(true);
+
+    // The main project's X keys file counts as a keys file.
+    fs.writeFileSync(path.join(home, ".shippost", "x-keys.json"), "{}");
+    expect((await PATCH(req("PATCH", { id: "test-brand", channel: "x", planned: false }))).status).toBe(409);
+
+    // planned: true brings one back, the other stays not planned.
+    expect((await PATCH(req("PATCH", { id: "acme", channel: "linkedin", planned: true }))).status).toBe(200);
+    expect(brandIn("acme").notPlanned).toEqual(["facebook"]);
+    expect((await PATCH(req("PATCH", { id: "acme", channel: "facebook", planned: true }))).status).toBe(200);
+    expect("notPlanned" in brandIn("acme"), "nothing marked: the field is gone").toBe(false);
+  });
+
+  it("the queues refuse to add or approve on a not-planned social, and approve again once it is planned", async () => {
+    seed();
+    const { PATCH } = await import("@/app/api/brands/route");
+    const q = await import("@/app/api/queue/route");
+    const dir = path.join(drafts, "brands", "acme", "reddit", ".queue");
+    fs.mkdirSync(dir, { recursive: true });
+    const itemFile = path.join(dir, "r1.json");
+    const item = JSON.stringify({ id: "r1", channel: "reddit", status: "queued", createdAt: "2031-01-01", draft: "2031-01-01_000000", option: 1, text: "hi" });
+    fs.writeFileSync(itemFile, item);
+    // reddit borrows an account here: give it its own plan instead.
+    writeRegistry({ ...reg(), brands: reg().brands.map((b: { id: string }) => (b.id === "acme" ? { ...b, accounts: {} } : b)) });
+    expect((await PATCH(req("PATCH", { id: "acme", channel: "reddit", planned: false }))).status).toBe(200);
+
+    const post = (body: unknown) => q.POST(new Request("http://localhost/api/queue", { method: "POST", headers: acmeCookie, body: JSON.stringify(body) }));
+    const add = await post({ channel: "reddit", date: "2031-01-01_000000", option: 1, text: "hi" });
+    expect(add.status).toBe(409);
+    expect((await add.json()).error).toMatch(/not planned/);
+    const approve = await post({ channel: "reddit", action: "approve", id: "r1" });
+    expect(approve.status).toBe(409);
+    expect((await approve.json()).error).toMatch(/not planned/);
+    expect(fs.readFileSync(itemFile, "utf8")).toBe(item);
+    expect(fs.readdirSync(dir)).toEqual(["r1.json"]);
+    // A planned social of the same project is not refused for that reason.
+    const fb = await post({ channel: "facebook", action: "approve", id: "r1" });
+    expect((await fb.json()).error ?? "").not.toMatch(/not planned/);
+
+    // An un-approve stays open, so a waiting post can be taken back.
+    expect((await post({ channel: "reddit", action: "approve", id: "r1", approved: false })).status).toBe(200);
+
+    expect((await PATCH(req("PATCH", { id: "acme", channel: "reddit", planned: true }))).status).toBe(200);
+    expect((await post({ channel: "reddit", action: "approve", id: "r1" })).status).toBe(200);
+
+    // The main project's X: the X queue refuses to add, writes nothing.
+    expect((await PATCH(req("PATCH", { id: "test-brand", channel: "x", planned: false }))).status).toBe(200);
+    const x = await import("@/app/api/x-queue/route");
+    const xr = await x.POST(new Request("http://localhost/api/x-queue", { method: "POST", body: JSON.stringify({ date: "2031-01-01_000000", option: 1, text: "hi" }) }));
+    expect(xr.status).toBe(409);
+    expect((await xr.json()).error).toMatch(/not planned/);
+    expect(fs.existsSync(path.join(drafts, "x", ".queue"))).toBe(false);
+    expect(spawnCalls).toHaveLength(0);
+  });
+
+  it("LinkedIn and X name the not-planned reason for another project too, not 'switch to the main project'", async () => {
+    seed();
+    const { PATCH } = await import("@/app/api/brands/route");
+    const li = await import("@/app/api/linkedin/route");
+    const x = await import("@/app/api/x-queue/route");
+    const liPost = (body: unknown) => li.POST(new Request("http://localhost/api/linkedin", { method: "POST", headers: acmeCookie, body: JSON.stringify(body) }));
+    const xPost = (body: unknown) => x.POST(new Request("http://localhost/api/x-queue", { method: "POST", headers: { cookie: "shippost-brand=beta" }, body: JSON.stringify(body) }));
+    // Positive control: planned, another project is refused for being another project.
+    expect((await (await liPost({ date: "2031-01-01_000000", option: 1, text: "hi" })).json()).error).toMatch(/main project/);
+    expect((await PATCH(req("PATCH", { id: "acme", channel: "linkedin", planned: false }))).status).toBe(200);
+    expect((await PATCH(req("PATCH", { id: "beta", channel: "x", planned: false }))).status).toBe(200);
+    for (const res of [await liPost({ date: "2031-01-01_000000", option: 1, text: "hi" }), await liPost({ action: "approve", id: "q1" }), await xPost({ date: "2031-01-01_000000", option: 1, text: "hi" })]) {
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toMatch(/not planned/);
+    }
+    expect(spawnCalls).toHaveLength(0);
+  });
+});

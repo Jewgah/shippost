@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { brandArg, brandFromRequest, keysFileFor } from "@/lib/brands";
-import { blockCrossSite, refuseManaged } from "@/lib/guard";
+import { blockCrossSite, refuseManaged, refuseNotPlanned } from "@/lib/guard";
 import { isDraftId } from "@/lib/draftId";
 import { parseDraft } from "@/lib/draftParser";
 import { channelDir } from "@/lib/channel";
@@ -23,6 +23,7 @@ export const dynamic = "force-dynamic";
 //  - POST {channel, action: "approve", id, approved?} approves (or un-approves) a queued item;
 //  - POST {channel, action: "trigger", id} is refused: nothing is posted on these channels yet;
 //  - every POST is refused (409) for a project with `managedBy` set: tracked here, never posted from here;
+//  - every POST but an un-approve is refused (409) on a social the project marked not planned (lib/guard.ts refuseNotPlanned);
 //  - DELETE ?channel=c&id= removes a queued or failed item.
 // The channel comes as `?channel=` and/or `channel` in the body; both given and different is a 400.
 
@@ -84,6 +85,11 @@ export async function POST(req: Request) {
   }
   const c = channelOf(req, b);
   if (c instanceof NextResponse) return c;
+  // A social the project marked not planned: no add, approve or trigger. An un-approve stays open.
+  if (!(b.action === "approve" && b.approved === false)) {
+    const notPlanned = refuseNotPlanned(req, c);
+    if (notPlanned) return notPlanned;
+  }
   const brand = brandArg(req);
   if (b.action === "approve") return approve(b, c, brand);
   if (b.action === "trigger") return trigger(req, b, c, brand);

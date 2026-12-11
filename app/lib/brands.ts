@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { loadConfig } from "./config";
+import { CHANNEL_LABEL } from "./channelMeta";
 
 /**
  * Projects ("brands" in code: "project" already means a mined repo, see lib/projects.ts).
@@ -96,6 +97,8 @@ export interface Brand {
   managedBy?: string;
   ads?: { metaAdAccountId: string; ceiling: { amount: number; currency: string } };
   campaigns?: Campaign[];
+  /** Socials this project will never have (e.g. no LinkedIn for a consumer app): not a gap, never queued. Absent when none. */
+  notPlanned?: AccountChannel[];
 }
 
 export const BRAND_COOKIE = "shippost-brand";
@@ -216,8 +219,14 @@ export function parseBrand(raw: unknown): Brand | null {
   if (ads) brand.ads = ads;
   const campaigns = parseCampaigns(r.campaigns);
   if (campaigns.length) brand.campaigns = campaigns;
+  const notPlanned = Array.isArray(r.notPlanned) ? ACCOUNT_CHANNELS.filter((c) => (r.notPlanned as unknown[]).includes(c)) : [];
+  if (notPlanned.length) brand.notPlanned = notPlanned;
   return brand;
 }
+
+/** PURE. The project says it will never have this social. */
+export const isNotPlanned = (brand: Pick<Brand, "notPlanned"> | null | undefined, channel: string): boolean =>
+  Boolean(brand?.notPlanned?.includes(channel as AccountChannel));
 
 export interface Registry {
   default?: string;
@@ -369,6 +378,8 @@ export interface AccountView extends AccountEntry {
   as?: string;
   checkedAt?: number;
   canCheck: boolean;
+  /** The project will never have this social (Brand.notPlanned). Absent when planned. */
+  notPlanned?: true;
 }
 
 /** A brand's five account lines, with public identifiers as stored. Reads only: never writes, never spawns. */
@@ -394,6 +405,7 @@ export function accountsView(brand: Brand): Record<AccountChannel, AccountView> 
       ...(status === "connected" && check?.as ? { as: check.as } : {}),
       ...(check ? { checkedAt: check.at } : {}),
       canCheck: CHECKABLE.includes(ch),
+      ...(isNotPlanned(brand, ch) ? { notPlanned: true as const } : {}),
     };
   }
   return out;
@@ -532,6 +544,9 @@ export function updateAccount(input: { id: unknown; channel: unknown; account: u
   const reg = editableRegistry();
   const cur = reg.brands.find((b) => b.id === input.id);
   if (!cur) return fail(404, "no such project");
+  // A social with an account is planned: say so first (setPlanned), so the two never disagree.
+  if (isNotPlanned(cur, input.channel) && (patch.created === true || typeof patch.sharedFrom === "string"))
+    return fail(409, `${CHANNEL_LABEL[input.channel]} is marked not planned for this project: plan it again on the Projects page first`);
   if (typeof patch.sharedFrom === "string") {
     const src = reg.brands.find((b) => b.id === patch.sharedFrom);
     if (!src) return fail(400, "sharedFrom names no project");
@@ -547,6 +562,36 @@ export function updateAccount(input: { id: unknown; channel: unknown; account: u
   if (Object.keys(entry).length > 0) accounts[input.channel] = entry;
   else delete accounts[input.channel];
   const next: Brand = { ...cur, accounts };
+  keepCorruptAside();
+  writeJsonAtomic(brandsFile(), { ...reg, brands: reg.brands.map((b) => (b.id === cur.id ? next : b)) });
+  return { ok: true, brand: next };
+}
+
+/**
+ * Marks one social of one project as not planned (`planned: false`: the project will never have it)
+ * or planned again (`planned: true`). A social that has an account (created, borrowed through
+ * sharedFrom, or a keys file on disk) cannot be marked not planned: 409, and every refusal is decided
+ * before the file is touched. The project's other socials keep their own flag.
+ */
+export function setPlanned(input: { id: unknown; channel: unknown; planned: unknown }): MutationResult {
+  if (!isBrandId(input.id)) return fail(400, "invalid id");
+  if (!isAccountChannel(input.channel)) return fail(400, `unknown social: one of ${ACCOUNT_CHANNELS.join(", ")}`);
+  if (typeof input.planned !== "boolean") return fail(400, "planned must be true or false");
+  const ch = input.channel;
+  const reg = editableRegistry();
+  const cur = reg.brands.find((b) => b.id === input.id);
+  if (!cur) return fail(404, "no such project");
+  if (!input.planned) {
+    const a = cur.accounts[ch];
+    if (a?.created) return fail(409, `${CHANNEL_LABEL[ch]} already has an account for this project: it cannot be marked not planned`);
+    if (a?.sharedFrom) return fail(409, `${CHANNEL_LABEL[ch]} uses ${a.sharedFrom}'s account for this project: it cannot be marked not planned`);
+    if (fs.existsSync(keysFileFor(cur.id, ch))) return fail(409, `${CHANNEL_LABEL[ch]} has a keys file for this project: it cannot be marked not planned`);
+  }
+  const rest = (cur.notPlanned ?? []).filter((c) => c !== ch);
+  const list = input.planned ? rest : ACCOUNT_CHANNELS.filter((c) => c === ch || rest.includes(c));
+  const next: Brand = { ...cur };
+  if (list.length) next.notPlanned = list;
+  else delete next.notPlanned;
   keepCorruptAside();
   writeJsonAtomic(brandsFile(), { ...reg, brands: reg.brands.map((b) => (b.id === cur.id ? next : b)) });
   return { ok: true, brand: next };
