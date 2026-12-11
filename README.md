@@ -259,6 +259,25 @@ registry the app has one project, built from `config.json` `brand`, and works ex
   `~/.shippost/x-keys.json`. No route ever returns a key value. A write rewrites the file from what the
   app understands, so unknown fields are dropped; a file that does not parse is kept aside as
   `brands.json.corrupt-<time>` before the next write.
+- **Do it with Claude** hands one setup job to an interactive Claude session. **A click opens a new
+  terminal window on your own screen** (Warp by default), working in this repo, with `claude` already
+  started on a first message the app builds from the registry: the project's name and site, the job,
+  what the registry holds for that project (its handles, ids and its own login email, ads and
+  campaigns) and the standing rules (never type a password or a code, never raise a spending limit,
+  leave campaigns paused, write the result back with `PATCH /api/brands`). The button sits on each card
+  you run (prepare a paused campaign), on each line with no account yet (create it) and on a line whose
+  account has no keys yet (connect them); never on a card someone else runs or a not-planned line. One
+  session per project: a second click answers "still open" until claude exits in that window. No key
+  value, no other project's login email and nothing from `config.json` is in the message, which travels
+  as a private temp file and reaches `claude` as its one argument, never inside a script, a URL or the
+  launcher's command line. `config.json` `assist.terminal` picks the terminal:
+  `warp` (a Warp Tab Config, written to `~/.warp/tab_configs/shippost-assist-<id>.toml` and removed as soon
+  as the session starts), `terminal` (macOS Terminal.app) or `dry-run` (prints what it would do, opens
+  nothing, and frees the project at once since no session runs). The route only answers a same-origin
+  request on `localhost`; a program that forges those headers is not stopped, and `npm run dev`
+  listens on every network interface, so keep port 3030 closed to other machines. The button says a window should open once the launcher
+  has started; if none does (Warp not installed, for example), the reason is in `~/.shippost/assist/<id>.log`. Try the launcher on its own with
+  `echo hello | node app/scripts/assist-launch.mjs --project <id> --lock /tmp/x.lock --token 1.2.a --dry-run`.
 - Pick the project in the top bar (shown once there are two). Posting, rendering and stats for a project
   other than the main one arrive with its posters; scheduled runs stay on the main project. One
   generation runs at a time, whatever the project.
@@ -311,6 +330,7 @@ All settings live in `config.json` (copied from `config.example.json`). Highligh
 | `output.draftsDir` | Where the dated draft files (one per run, and the app's data) live. |
 | `engine.{claudeBin,model,minGapHours,language}` | Claude binary/model, the every-2-days guard, output language. |
 | `app.theme` | `neutral` (default), `midnight`, or `neon`. |
+| `assist.terminal` | Where **Do it with Claude** opens its Claude session: `warp` (default), `terminal` (macOS Terminal.app) or `dry-run` (prints, opens nothing). |
 | `app.projectsRoot` | Where the in-app folder browser opens and "recent projects" are suggested from (default `~/Desktop/Projects`). |
 
 `engine/postable-projects.txt` lists the **only** repos shippost may mine. Never add a

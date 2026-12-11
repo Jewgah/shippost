@@ -1,9 +1,11 @@
 // The Projects dashboard (app/projects/page.tsx): one card per project, each social a line of three
 // read-only checks, the ads, and one next step. Server-rendered from cards worked out in
-// lib/dashboard.ts; only the campaign form and the plan buttons ("plan it", "not needed") are
-// interactive, and a project run by someone else has none of them.
+// lib/dashboard.ts; only the campaign form, the plan buttons ("plan it", "not needed") and the
+// "Do it with Claude" buttons (AssistButton: a terminal window with a Claude session for one job)
+// are interactive, and a project run by someone else has none of them.
 import CampaignForm from "./CampaignForm";
 import PlanToggle from "./PlanToggle";
+import AssistButton from "./AssistButton";
 import { safeHref } from "./AccountsTable";
 import { formatAmount, type DashCampaign, type DashCard, type DashLine } from "@/lib/dashboard";
 
@@ -54,7 +56,7 @@ function Line({ l, projectId, managed }: { l: DashLine; projectId: string; manag
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
         <span className="text-sm font-medium text-fg">{l.label}</span>
         {!l.created ? (
-          <span className="inline-flex flex-wrap items-baseline gap-x-1">
+          <span className="inline-flex flex-wrap items-baseline gap-x-1 gap-y-1.5">
             <a
               href={`/settings#acc-${projectId}-${l.channel}`}
               className="cursor-pointer text-xs text-accent underline-offset-2 transition-colors duration-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
@@ -62,11 +64,14 @@ function Line({ l, projectId, managed }: { l: DashLine; projectId: string; manag
               no account yet: add it
             </a>
             {!managed && !l.sharedFrom && <PlanToggle projectId={projectId} channel={l.channel} planned={false} label="not needed" ariaLabel={`not needed: ${l.label}`} />}
+            {!managed && !l.sharedFrom && <AssistButton projectId={projectId} job="create-account" channel={l.channel} ariaLabel={`Do it with Claude: create the ${l.label} account`} />}
           </span>
         ) : l.sharedFrom ? (
           <span className="text-xs text-muted">account of {l.sharedFrom.name ?? `${l.sharedFrom.id} (not found)`}</span>
         ) : l.unchecked ? (
           <span className="text-xs text-amber-600 dark:text-amber-400">keys present, not checked</span>
+        ) : !l.connected && !managed ? (
+          <AssistButton projectId={projectId} job="connect-keys" channel={l.channel} ariaLabel={`Do it with Claude: connect the ${l.label} keys`} />
         ) : null}
       </div>
       <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
@@ -148,9 +153,12 @@ export default function ProjectsDashboard({ cards }: { cards: DashCard[] }) {
               ))}
             </ul>
             <Ads card={card} />
-            <p data-next-step className="mt-auto pt-3 text-sm font-medium text-fg">
-              {card.nextStep}
-            </p>
+            <div className="mt-auto flex flex-wrap items-baseline justify-between gap-x-3 gap-y-2 pt-3">
+              <p data-next-step className="min-w-0 text-sm font-medium text-fg">
+                {card.nextStep}
+              </p>
+              {!p.managedBy && <AssistButton projectId={p.id} job="campaign" ariaLabel={`Do it with Claude: prepare a paused campaign for ${p.name}`} />}
+            </div>
           </section>
         );
       })}

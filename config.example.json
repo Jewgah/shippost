@@ -75,6 +75,11 @@
     { "id": "my-app", "name": "My App", "url": "https://example.com", "text": "Try it yourself: https://example.com" }
   ],
 
+  "assist": {
+    "_help": "The terminal the Projects page's \"Do it with Claude\" button opens a Claude session in: warp (default), terminal (macOS Terminal.app) or dry-run (prints what it would do, opens nothing).",
+    "terminal": "warp"
+  },
+
   "app": {
     "port": 3030,
     "theme": "neutral",

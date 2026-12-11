@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { brandArg, brandFromRequest, getBrand, isNotPlanned } from "./brands";
+import { brandArg, brandFromRequest, getBrand, isNotPlanned, type Brand } from "./brands";
 import { CHANNEL_LABEL, type Channel } from "./channelMeta";
 
 /**
@@ -35,7 +35,11 @@ export function refuseOtherProject(req: Request): NextResponse | null {
  * tracked here, never posted from here. Every queue action answers 409 naming who manages it. Null to proceed.
  */
 export function refuseManaged(req: Request): NextResponse | null {
-  const brand = getBrand(brandFromRequest(req));
+  return refuseManagedBrand(getBrand(brandFromRequest(req)));
+}
+
+/** refuseManaged for a project named in the body rather than the cookie (app/api/assist). */
+export function refuseManagedBrand(brand: Brand | null): NextResponse | null {
   if (!brand?.managedBy) return null;
   return NextResponse.json(
     { error: `${brand.name}'s socials are managed by ${brand.managedBy}: this project is tracked here, never posted from here` },
@@ -48,7 +52,11 @@ export function refuseManaged(req: Request): NextResponse | null {
  * page): nothing is queued, approved or posted for it. Answers 409 naming the reason. Null to proceed.
  */
 export function refuseNotPlanned(req: Request, channel: Channel): NextResponse | null {
-  const brand = getBrand(brandFromRequest(req));
+  return refuseNotPlannedBrand(getBrand(brandFromRequest(req)), channel);
+}
+
+/** refuseNotPlanned for a project named in the body rather than the cookie (app/api/assist). */
+export function refuseNotPlannedBrand(brand: Brand | null, channel: Channel): NextResponse | null {
   if (!isNotPlanned(brand, channel)) return null;
   return NextResponse.json(
     { error: `${CHANNEL_LABEL[channel]} is not planned for ${brand!.name}: plan it again on the Projects page first` },
