@@ -233,8 +233,8 @@ registry the app has one project, built from `config.json` `brand`, and works ex
   one first and the ones someone else runs last ("run by <who>", read-only). Each social is a line of
   three read-only checks worked out from the registry, never typed: account created, keys connected
   (a passing Check after the keys last changed, or keys present on a social that has no Check yet, such
-  as the main project's LinkedIn browser session), post sent ("no post yet" until the post ledger
-  exists). A line with no account links to its form in Settings. The card counts "n of m plugged"
+  as the main project's LinkedIn browser session), post sent (at least one line of that project and
+  social in the post ledger, below; "no post yet" otherwise). A line with no account links to its form in Settings. The card counts "n of m plugged"
   (keys connected), the page totals them, and each card ends with one next step: create the first
   missing account, connect the first unconnected one, send a first post, start a paused campaign
   (on a project someone else runs, the step is said as theirs).
@@ -281,6 +281,33 @@ registry the app has one project, built from `config.json` `brand`, and works ex
 - Pick the project in the top bar (shown once there are two). Posting, rendering and stats for a project
   other than the main one arrive with its posters; scheduled runs stay on the main project. One
   generation runs at a time, whatever the project.
+
+## Activity: every post sent, and what it cost
+
+Every post that goes out adds ONE line to `<draftsDir>/ledger.jsonl` (all projects, all socials):
+`{at, brand, channel, account, postId, url, draft, option, kind, cost}`, where `kind` is `text`,
+`image`, `video`, `carousel` or `thread` and `cost` is `{amount, currency, why}` or `null`.
+
+- The X poster writes a line when a job ends posted: the main project, its X handle from the registry,
+  the chain's first post id and address, and the price class from `config.json` `x.costPerPost` and
+  `x.costCurrency` (default `USD`): one post is the price, a thread of n posts (link reply included)
+  is n times the price. With no `x.costPerPost`, X lines count as 0 and the page says the price is not
+  set. Set it to your own X price per post (see the X developer pricing page); nothing in shippost knows it.
+- The LinkedIn poster writes a line when a run ends posted with no error (a half-posted item is rolled
+  back, so it never counts). LinkedIn lines carry no cost.
+- **I posted this** (any tab, Reddit included) writes a hand line: no post id, no link, no cost.
+- A failed post writes nothing, and a ledger that cannot be written never fails a post. The same post
+  is never counted twice (same social and post id, or, for a hand mark, the same project, draft and option).
+- Opening **Activity** copies the posted items of the LinkedIn and X queues that the ledger lacks (so
+  the posts sent before the ledger existed are there too); opening it again adds nothing.
+
+**Activity** (`/activity`, the pulse icon in the top bar) shows, for the selected project or for all
+projects: one row per account (posts in the last 7 and 30 days, the last post and its link), the posts
+newest first (filter by social), and a **Spend** block per project: posting costs this month and in
+total, per currency (never added across currencies), ad spend ("no ad account connected" until the ad
+account link exists) and the project's ad ceiling. It reads posts from the ledger only and calls no
+network. Its limit: only posts sent through shippost, or marked as posted by hand, are counted. A post
+written directly in the social app does not appear, and neither does a hand mark made before the ledger existed.
 
 ## Facebook, Instagram and Reddit tabs
 
@@ -330,6 +357,7 @@ All settings live in `config.json` (copied from `config.example.json`). Highligh
 | `output.draftsDir` | Where the dated draft files (one per run, and the app's data) live. |
 | `engine.{claudeBin,model,minGapHours,language}` | Claude binary/model, the every-2-days guard, output language. |
 | `app.theme` | `neutral` (default), `midnight`, or `neon`. |
+| `x.costPerPost`, `x.costCurrency` | Your X price per post and its currency (default `USD`), for the Activity page's posting costs. Unset = X posts count as 0, said so on the page. |
 | `assist.terminal` | Where **Do it with Claude** opens its Claude session: `warp` (default), `terminal` (macOS Terminal.app) or `dry-run` (prints, opens nothing). |
 | `app.projectsRoot` | Where the in-app folder browser opens and "recent projects" are suggested from (default `~/Desktop/Projects`). |
 

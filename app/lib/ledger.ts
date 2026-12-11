@@ -1,0 +1,329 @@
+// The ledger: one line per post that went out, every project, every channel, in
+// `<draftsDir>/ledger.jsonl`. The ONE writer for it is appendLedger below, so the Facebook and
+// Instagram posters (SP-FB, SP-IG) call it when they land, exactly like the X and LinkedIn posters.
+//
+// Imported by app/scripts/x-post.mjs and app/scripts/linkedin-post.mjs through Node's type
+// stripping (like lib/xOauth.ts), so this file uses erasable TypeScript only, node built-ins only,
+// and no relative import. No `server-only`: the scripts run outside Next.
+//
+// Who writes a line:
+//  - x-post.mjs, when a job ends posted (the whole chain is on X): channel "x", the chain's first id;
+//  - linkedin-post.mjs, when a run ends posted with no error (an error means half posted: it is
+//    rolled back, the same rule as GET /api/linkedin);
+//  - POST /api/pick ("I posted this", any channel): a hand line, no post id, cost null;
+//  - the backfill (backfillLines), from the posted LinkedIn and X queue items, on /activity.
+// A line never makes a post fail: appendLedger never throws.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+export const LEDGER_FILE = "ledger.jsonl";
+export const LEDGER_KINDS = ["text", "image", "video", "carousel", "thread"] as const;
+export type LedgerKind = (typeof LEDGER_KINDS)[number];
+
+export interface LedgerCost {
+  amount: number;
+  currency: string;
+  why: string;
+}
+
+export interface LedgerLine {
+  /** ISO time the post went out (or was marked as posted). */
+  at: string;
+  /** Project id (lib/brands.ts). */
+  brand: string;
+  channel: string;
+  /** The account's handle or name as the registry holds it ("" when the registry has none). */
+  account: string;
+  /** The platform's id for the post ("" for a hand mark). */
+  postId: string;
+  url: string;
+  draft: string;
+  option: number;
+  kind: LedgerKind;
+  cost: LedgerCost | null;
+}
+
+export const ledgerPath = (draftsDir: string) => path.join(draftsDir, LEDGER_FILE);
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+/** An http(s) address or "": the page renders it as a link, and the ledger can be edited by hand. */
+const httpOnly = (v: unknown) => (/^https?:\/\/\S+$/i.test(str(v).trim()) ? str(v).trim() : "");
+
+/** PURE. A well-formed cost or null. */
+export function cleanCost(v: unknown): LedgerCost | null {
+  if (!v || typeof v !== "object") return null;
+  const { amount, currency, why } = v as Record<string, unknown>;
+  if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) return null;
+  if (typeof currency !== "string" || !currency.trim() || typeof why !== "string" || !why.trim()) return null;
+  return { amount, currency: currency.trim(), why: why.trim() };
+}
+
+/** PURE. One parsed line, or null when it is not a ledger line (no time, no channel, no project). */
+export function parseLedgerLine(text: string): LedgerLine | null {
+  let r: Record<string, unknown>;
+  try {
+    r = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!r || typeof r !== "object" || !str(r.at) || !str(r.channel) || !str(r.brand)) return null;
+  const kind = (LEDGER_KINDS as readonly string[]).includes(str(r.kind)) ? (r.kind as LedgerKind) : "text";
+  return {
+    at: str(r.at),
+    brand: str(r.brand),
+    channel: str(r.channel),
+    account: str(r.account),
+    postId: str(r.postId),
+    url: httpOnly(r.url),
+    draft: str(r.draft),
+    option: typeof r.option === "number" ? r.option : 0,
+    kind,
+    cost: cleanCost(r.cost),
+  };
+}
+
+/**
+ * PURE. Same post twice? Same channel, and the same post id when both carry one; otherwise (a hand
+ * mark has no id) the same project, draft and option.
+ */
+export function samePost(a: LedgerLine, b: LedgerLine): boolean {
+  if (a.channel !== b.channel) return false;
+  if (a.postId && b.postId) return a.postId === b.postId;
+  return a.brand === b.brand && a.draft === b.draft && a.option === b.option;
+}
+
+/**
+ * PURE. One line per post, in file order. A line with an id wins over a hand mark of the same draft
+ * and option (it has the link), whichever came first; two writers that raced keep the first line.
+ */
+export function collapse(lines: LedgerLine[]): LedgerLine[] {
+  const out: LedgerLine[] = [];
+  for (const l of lines) {
+    if (l.postId) {
+      if (out.some((o) => o.channel === l.channel && o.postId === l.postId)) continue;
+      // A hand mark of the same draft and option is this post: the line with the id replaces it.
+      const hand = out.findIndex((o) => !o.postId && samePost(o, l));
+      if (hand >= 0) out.splice(hand, 1);
+      out.push(l);
+    } else if (!out.some((o) => samePost(o, l))) out.push(l);
+  }
+  return out;
+}
+
+/** Every post in the ledger, one line each, file order (oldest first). A missing or unreadable file is an empty ledger. */
+export function readLedger(draftsDir: string): LedgerLine[] {
+  let text: string;
+  try {
+    text = fs.readFileSync(ledgerPath(draftsDir), "utf8");
+  } catch {
+    return [];
+  }
+  const lines: LedgerLine[] = [];
+  for (const t of text.split("\n")) {
+    const l = t.trim() ? parseLedgerLine(t) : null;
+    if (l) lines.push(l);
+  }
+  return collapse(lines);
+}
+
+/**
+ * Append one line, unless the ledger already holds that post (samePost). A hand mark never blocks
+ * the line with the id that comes later (collapse keeps that one). NEVER throws: a ledger that
+ * cannot be written (a folder where the file should be, a full disk) is reported, never a failed post.
+ */
+export function appendLedger(draftsDir: string, line: LedgerLine): "added" | "duplicate" | "error" {
+  try {
+    const existing = readLedger(draftsDir);
+    const dup = line.postId ? existing.some((o) => o.postId && samePost(o, line)) : existing.some((o) => samePost(o, line));
+    if (dup) return "duplicate";
+    fs.mkdirSync(draftsDir, { recursive: true });
+    fs.appendFileSync(ledgerPath(draftsDir), JSON.stringify(line) + "\n");
+    return "added";
+  } catch (e) {
+    console.error(`ledger: could not record the post (${(e as Error)?.message ?? e})`);
+    return "error";
+  }
+}
+
+// --- what a post is and what it cost ---
+
+/** PURE. "thread" when more than one post carries the text, else by the attached file, else "text". */
+export function kindOf(asset: string | null | undefined, posts = 1): LedgerKind {
+  if (posts > 1) return "thread";
+  const ext = path.extname(str(asset)).toLowerCase();
+  if (!ext) return "text";
+  if (ext === ".mp4" || ext === ".mov") return "video";
+  if (ext === ".pdf") return "carousel";
+  return "image";
+}
+
+/** The `why` of an X line when the price per post is not set: the Spend block says so instead of showing a free post. */
+export const X_PRICE_UNSET = "X price per post not set in the config (x.costPerPost): counted as 0";
+
+/**
+ * PURE. The X price class of a job that sent `n` posts (the post, its thread, its link reply: each is
+ * one post on X). From the config's `x.costPerPost` and `x.costCurrency` (default "USD"); nothing
+ * here knows X's real price.
+ */
+export function xCost(cfg: unknown, n: number): LedgerCost {
+  const x = ((cfg as Record<string, unknown> | null)?.x ?? {}) as Record<string, unknown>;
+  const currency = typeof x.costCurrency === "string" && x.costCurrency.trim() ? x.costCurrency.trim().toUpperCase() : "USD";
+  const price = x.costPerPost;
+  const posts = Math.max(1, Math.floor(n));
+  if (typeof price !== "number" || !Number.isFinite(price) || price < 0) return { amount: 0, currency, why: X_PRICE_UNSET };
+  const amount = Math.round(price * posts * 1e6) / 1e6;
+  return { amount, currency, why: posts === 1 ? `single post at ${price} ${currency} per post` : `thread of ${posts} posts: ${posts} times ${price} ${currency}` };
+}
+
+// --- the project that posts (the posters run outside Next, so they read the registry here) ---
+
+const BRAND_ID_RE = /^[a-z0-9-]{1,40}$/;
+
+/** `config.brand.name` as an id: lowercase, anything else a dash, at most 40 chars, "default" when nothing is left. */
+export function slugId(name: string): string {
+  const s = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/, "");
+  return s || "default";
+}
+
+export type AccountsOf = Record<string, Record<string, unknown>>;
+
+/**
+ * PURE. The default project's id and accounts, from the registry text (null: no registry) and
+ * `config.brand.name`. Same rule as lib/brands.ts defaultBrandId: the registry's `default` when it
+ * names a listed project, else the config name as an id (that project has no accounts here).
+ */
+export function postingProject(registryText: string | null, brandName: string | undefined): { id: string; accounts: AccountsOf } {
+  const fallback = { id: slugId(brandName ?? "Your Brand"), accounts: {} };
+  if (!registryText) return fallback;
+  let raw: Record<string, unknown>;
+  try {
+    raw = JSON.parse(registryText);
+  } catch {
+    return fallback;
+  }
+  const brands = Array.isArray(raw?.brands) ? (raw.brands as Record<string, unknown>[]).filter((b) => b && typeof b === "object" && BRAND_ID_RE.test(str(b.id))) : [];
+  const def = str(raw?.default);
+  const entry = BRAND_ID_RE.test(def) ? brands.find((b) => b.id === def) : undefined;
+  if (!entry) return fallback;
+  const accounts = entry.accounts && typeof entry.accounts === "object" ? (entry.accounts as AccountsOf) : {};
+  return { id: def, accounts };
+}
+
+/** The default project for a poster: reads `~/.shippost/brands.json` (HOME decides). */
+export function readPostingProject(brandName: string | undefined): { id: string; accounts: AccountsOf } {
+  let text: string | null = null;
+  try {
+    text = fs.readFileSync(path.join(os.homedir(), ".shippost", "brands.json"), "utf8");
+  } catch {
+    text = null;
+  }
+  return postingProject(text, brandName);
+}
+
+/** PURE. An account's name: its handle (no leading @), else username, page id, address, else "". */
+export function accountName(entry: unknown): string {
+  const e = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
+  for (const k of ["handle", "username", "pageId", "url"]) {
+    const v = str(e[k]).trim();
+    if (v) return k === "handle" ? v.replace(/^@+/, "") : v;
+  }
+  return "";
+}
+
+// --- lines from queue items (the posters and the backfill) ---
+
+export interface QueueLike {
+  draft?: unknown;
+  option?: unknown;
+  status?: unknown;
+  postedAt?: unknown;
+  urn?: unknown;
+  error?: unknown;
+  asset?: unknown;
+  mode?: unknown;
+  thread?: unknown;
+  comment?: unknown;
+  text?: unknown;
+  xIds?: unknown;
+  url?: unknown;
+}
+
+export interface LineContext {
+  brand: string;
+  accounts: AccountsOf;
+  /** The config, for the X price and the LinkedIn fallback names. */
+  cfg: unknown;
+}
+
+const opt = (v: unknown) => (typeof v === "number" ? v : Number(v) || 0);
+const nonEmpty = (v: unknown) => typeof v === "string" && v.trim() !== "";
+
+/** PURE. The LinkedIn line for an item, or null when it is not a finished post (posted, an urn, no error). */
+export function linkedinLine(item: QueueLike, ctx: LineContext): LedgerLine | null {
+  // `error` on a posted item = half posted: rolled back, never counted (GET /api/linkedin, post-next.mjs).
+  if (item.status !== "posted" || !nonEmpty(item.urn) || nonEmpty(item.error)) return null;
+  const cfg = (ctx.cfg ?? {}) as { brand?: { linkedinPageUrl?: string }; author?: { name?: string } };
+  const account =
+    accountName(ctx.accounts.linkedin) || (item.mode === "company" ? str(cfg.brand?.linkedinPageUrl) : str(cfg.author?.name));
+  const urn = str(item.urn);
+  return {
+    at: str(item.postedAt) || new Date().toISOString(),
+    brand: ctx.brand,
+    channel: "linkedin",
+    account,
+    postId: urn,
+    url: `https://www.linkedin.com/feed/update/${urn}/`,
+    draft: str(item.draft),
+    option: opt(item.option),
+    kind: kindOf(str(item.asset)),
+    cost: null,
+  };
+}
+
+/** PURE. The X line for an item, or null when it is not posted with ids. Kind counts the thread; the price counts every post (the link reply too). */
+export function xLine(item: QueueLike, ctx: LineContext): LedgerLine | null {
+  const ids = Array.isArray(item.xIds) ? item.xIds.map(String).filter(Boolean) : [];
+  if (item.status !== "posted" || !ids.length) return null;
+  const thread = Array.isArray(item.thread) ? item.thread.filter(nonEmpty).length : 0;
+  const chain = (nonEmpty(item.text) ? 1 : 0) + thread + (nonEmpty(item.comment) ? 1 : 0);
+  return {
+    at: str(item.postedAt) || new Date().toISOString(),
+    brand: ctx.brand,
+    channel: "x",
+    account: accountName(ctx.accounts.x),
+    postId: ids[0],
+    url: httpOnly(item.url) || `https://x.com/i/status/${ids[0]}`,
+    draft: str(item.draft),
+    option: opt(item.option),
+    kind: kindOf(str(item.asset), 1 + thread),
+    cost: xCost(ctx.cfg, Math.max(chain, ids.length)),
+  };
+}
+
+/** PURE. The backfill: the posted LinkedIn and X items not yet in the ledger (samePost), in that order. */
+export function backfillLines(existing: LedgerLine[], linkedin: QueueLike[], x: QueueLike[], ctx: LineContext): LedgerLine[] {
+  const have = [...existing];
+  const out: LedgerLine[] = [];
+  for (const l of [...linkedin.map((i) => linkedinLine(i, ctx)), ...x.map((i) => xLine(i, ctx))]) {
+    if (!l || have.some((o) => o.postId && samePost(o, l))) continue;
+    have.push(l);
+    out.push(l);
+  }
+  return out;
+}
+
+/** PURE. Posts sent per project and channel (the Projects page's "post sent" check). */
+export function postCounts(lines: LedgerLine[]): Record<string, Record<string, number>> {
+  const out: Record<string, Record<string, number>> = {};
+  for (const l of lines) {
+    out[l.brand] ??= {};
+    out[l.brand][l.channel] = (out[l.brand][l.channel] ?? 0) + 1;
+  }
+  return out;
+}

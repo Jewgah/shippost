@@ -3,7 +3,9 @@ import { recordPick } from "@/lib/voice";
 import { blockCrossSite } from "@/lib/guard";
 import { isDraftId } from "@/lib/draftId";
 import { resolveChannel } from "@/lib/channel";
-import { brandArg } from "@/lib/brands";
+import { brandArg, brandFromRequest, getBrand } from "@/lib/brands";
+import { loadConfig } from "@/lib/config";
+import { accountName, appendLedger } from "@/lib/ledger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,6 +34,21 @@ export async function POST(req: Request) {
       repostCaption: b.repostCaption,
       channel,
       brand: brandArg(req),
+    });
+    // "I posted this" is a post sent by hand: one ledger line (no post id, no cost). appendLedger
+    // skips a post the ledger already holds (same channel, draft and option) and never throws.
+    const brand = brandFromRequest(req);
+    appendLedger(loadConfig().resolved.draftsDir, {
+      at: new Date().toISOString(),
+      brand,
+      channel,
+      account: accountName(getBrand(brand)?.accounts[channel]),
+      postId: "",
+      url: "",
+      draft: b.date,
+      option: b.option,
+      kind: "text",
+      cost: null,
     });
     return NextResponse.json({ ok: true });
   } catch (e) {

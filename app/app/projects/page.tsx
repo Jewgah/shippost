@@ -1,13 +1,15 @@
 import ProjectsDashboard from "@/components/ProjectsDashboard";
 import { accountsView, defaultBrandId, listBrands } from "@/lib/brands";
 import { cardOf, orderProjects, type DashProject } from "@/lib/dashboard";
+import { loadConfig } from "@/lib/config";
+import { postCounts, readLedger } from "@/lib/ledger";
 
 export const dynamic = "force-dynamic";
 
 // "Projects": one card per project of the registry, what is plugged and what is running. Read
 // straight from the registry (lib/brands.ts) on every request, like /accounts. Reads only: with no
-// brands.json it shows the main project and writes nothing. "Post sent" stays "no post yet" until
-// the ledger (SP-LEDGER) exists; then its counts go in as cardOf's `posts`.
+// brands.json it shows the main project and writes nothing. "Post sent" counts the ledger's lines
+// (lib/ledger.ts, read only: no ledger is "no post yet"; the backfill runs on /activity, not here).
 export default function ProjectsPage() {
   const def = defaultBrandId();
   const projects: DashProject[] = orderProjects(
@@ -21,7 +23,8 @@ export default function ProjectsPage() {
       ...(b.campaigns ? { campaigns: b.campaigns } : {}),
     }))
   );
-  const cards = projects.map((p) => cardOf(p, projects));
+  const posts = postCounts(readLedger(loadConfig().resolved.draftsDir));
+  const cards = projects.map((p) => cardOf(p, projects, posts[p.id]));
   const plugged = cards.reduce((n, c) => n + c.plugged, 0);
   const total = cards.reduce((n, c) => n + c.total, 0);
   return (

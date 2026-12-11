@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { loadConfig } from "./config";
 import { CHANNEL_LABEL } from "./channelMeta";
+import { slugId } from "./ledger";
 
 /**
  * Projects ("brands" in code: "project" already means a mined repo, see lib/projects.ts).
@@ -108,16 +109,8 @@ const shippostDir = () => path.join(os.homedir(), ".shippost");
 export const brandsFile = () => path.join(shippostDir(), "brands.json");
 const checksFile = () => path.join(shippostDir(), "account-checks.json");
 
-/** `config.brand.name` as an id: lowercase, anything else a dash, at most 40 chars, "default" when nothing is left. */
-export function slugId(name: string): string {
-  const s = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40)
-    .replace(/-+$/, "");
-  return s || "default";
-}
+// slugId lives in lib/ledger.ts (no server-only there) so the posters, which run outside Next, share it.
+export { slugId };
 
 function parseAccounts(raw: unknown): Brand["accounts"] {
   const out: Brand["accounts"] = {};

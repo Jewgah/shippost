@@ -34,6 +34,7 @@ export default function TopBar({
   const path = usePathname() ?? "";
   // The channel of the page: one tab per entry of CHANNELS (lib/channelMeta.ts).
   const cur = channelFromPath(path);
+  const crossChannel = path === "/projects" || path === "/activity";
   const onX = cur === "x";
   const [quitting, setQuitting] = useState(false);
   // The LinkedIn queue lives in this dropdown, on every page. It stays open across pages and
@@ -167,13 +168,14 @@ export default function TopBar({
           </label>
         )}
         <nav aria-label="Channel" className="hidden items-center rounded-full border border-border p-0.5 text-xs sm:flex">
+          {/* Projects and Activity span every channel: no tab reads as current there. */}
           {CHANNELS.map((c) => (
             <Link
               key={c}
               href={channelHref(c)}
-              aria-current={c === cur && path !== "/projects" ? "page" : undefined}
+              aria-current={c === cur && !crossChannel ? "page" : undefined}
               className={`rounded-full px-3 py-1 font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                c === cur && path !== "/projects" ? "bg-accent text-bg" : "text-muted hover:text-fg"
+                c === cur && !crossChannel ? "bg-accent text-bg" : "text-muted hover:text-fg"
               }`}
             >
               {CHANNEL_LABEL[c]}
@@ -218,6 +220,11 @@ export default function TopBar({
           <Link href="/replies" aria-label="Answer comments" title="Answer comments" className={`transition hover:text-accent ${path === "/replies" ? "text-accent" : "text-muted"}`}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+            </svg>
+          </Link>
+          <Link href="/activity" aria-label="Activity: posts sent and spend" title="Activity: posts sent and spend" className={`transition hover:text-accent ${path === "/activity" ? "text-accent" : "text-muted"}`}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M3 12h4l3-8 4 16 3-8h4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </Link>
           <Link href="/stats" aria-label="Post stats" title="Post stats" className={`transition hover:text-accent ${path === "/stats" ? "text-accent" : "text-muted"}`}>

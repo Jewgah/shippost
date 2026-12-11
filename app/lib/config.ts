@@ -17,6 +17,8 @@ export interface ShippostConfig {
   /** The marketing-studio checkout the video job runs in (empty when not set up). */
   video: { studioDir: string; brandId: string; cta: string };
   engine: { claudeBin: string; model: string };
+  /** X posting costs for the ledger (lib/ledger.ts xCost): price per post and its currency, as typed. Unset: X posts count as 0, said so. */
+  x: { costPerPost?: unknown; costCurrency?: unknown };
   /** The comment cards the board offers (app GIF + link). Card `id`'s GIF is `<draftsDir>/.cards/<id>.gif`. */
   commentCards: CommentCard[];
   // resolved absolute paths (convenience)
@@ -117,6 +119,7 @@ export function loadConfig(): ShippostConfig {
     app,
     video,
     engine,
+    x: raw.x && typeof raw.x === "object" ? { costPerPost: raw.x.costPerPost, costCurrency: raw.x.costCurrency } : {},
     commentCards: parseCards(raw.commentCards),
     resolved: {
       draftsDir,

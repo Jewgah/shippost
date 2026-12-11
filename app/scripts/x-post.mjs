@@ -20,7 +20,9 @@
  * one, then the link reply last. Each new id is saved to `xIds` the moment X returns it, so a run
  * that dies mid-chain never re-posts: a retry (the item set back to queued, ids kept) posts only
  * what is missing. Status after a run:
- *  - posted: `postedAt` and `url` (the first post);
+ *  - posted: `postedAt` and `url` (the first post), and ONE line in <draftsDir>/ledger.jsonl
+ *    (app/lib/ledger.ts: the default project, the registry's X handle, the first id, the price
+ *    class from config `x.costPerPost`); a failed or refused post writes no line;
  *  - an X refusal (HTTP error) before the first id: back to queued, nothing went out;
  *  - anything after the first id, or a lost answer to a post request (it may have gone out): failed.
  *
@@ -272,7 +274,22 @@ function lock(dir) {
   };
 }
 
-async function postJob(queueDir, id, keys) {
+/**
+ * One ledger line for a job that ended posted (app/lib/ledger.ts, the shared writer). Never throws:
+ * the post is out, a ledger that cannot be written must not turn it into a failure.
+ */
+async function recordLedger(draftsDir, cfg, item) {
+  try {
+    const ledger = await import(pathToFileURL(join(ROOT, 'app', 'lib', 'ledger.ts')).href);
+    const project = ledger.readPostingProject(cfg?.brand?.name);
+    const line = ledger.xLine(item, { brand: project.id, accounts: project.accounts, cfg });
+    if (line && ledger.appendLedger(draftsDir, line) === 'added') log(`ledger: ${line.kind}, ${line.cost.why}`);
+  } catch (e) {
+    console.error(`ledger: could not record the post (${(e && e.message) || e})`);
+  }
+}
+
+async function postJob(queueDir, id, keys, draftsDir, cfg) {
   const file = join(queueDir, `${id}.json`);
   const save = (item) => {
     const tmp = `${file}.${process.pid}.tmp`;
@@ -327,8 +344,10 @@ async function postJob(queueDir, id, keys) {
       save(item);
       log(`job ${id}: post ${n + 1}/${chain.length} is ${postId}`);
     }
-    save({ ...item, status: 'posted', postedAt: new Date().toISOString(), url: `https://x.com/i/status/${xIds[0]}`, xIds });
+    const posted = { ...item, status: 'posted', postedAt: new Date().toISOString(), url: `https://x.com/i/status/${xIds[0]}`, xIds };
+    save(posted);
     log(`job ${id}: posted https://x.com/i/status/${xIds[0]}`);
+    await recordLedger(draftsDir, cfg, posted);
     return 0;
   } catch (e) {
     let msg = String((e && e.message) || e);
@@ -359,7 +378,8 @@ export async function main(argv = process.argv.slice(2)) {
     return i >= 0 && i + 1 < argv.length ? argv[i + 1] : null;
   };
   const cfg = loadConfig();
-  const queueDir = join(expandTilde(cfg?.output?.draftsDir || '~/Downloads/shippost-drafts'), 'x', '.queue');
+  const draftsDir = expandTilde(cfg?.output?.draftsDir || '~/Downloads/shippost-drafts');
+  const queueDir = join(draftsDir, 'x', '.queue');
 
   if (argv.includes('--check')) {
     const keys = readKeys();
@@ -398,7 +418,7 @@ export async function main(argv = process.argv.slice(2)) {
     return 3;
   }
   try {
-    return await postJob(queueDir, id, keys);
+    return await postJob(queueDir, id, keys, draftsDir, cfg);
   } finally {
     unlock();
   }

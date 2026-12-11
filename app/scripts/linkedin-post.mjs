@@ -32,7 +32,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STALE_MS = 15 * 60 * 1000;
@@ -921,8 +921,25 @@ async function main() {
     await ctx.close();
     unlock();
   }
+  // A post or follow-up run that ends posted with no error is a finished post: one ledger line.
+  if (!dryRun && !rollbackOnly) await recordLedger(id);
   if (!dryRun) notifyOutcome(id);
   process.exit(failed ? 1 : 0);
+}
+
+/**
+ * The ledger line of a finished post (app/lib/ledger.ts linkedinLine: posted, an urn, no error; a
+ * half-posted item is rolled back, so it is never counted). Never throws: the post is out.
+ */
+async function recordLedger(id) {
+  try {
+    const ledger = await import(pathToFileURL(join(ROOT, 'app', 'lib', 'ledger.ts')).href);
+    const project = ledger.readPostingProject(cfg.brand?.name);
+    const line = ledger.linkedinLine(readJob(id), { brand: project.id, accounts: project.accounts, cfg });
+    if (line && ledger.appendLedger(dirname(JOBS_DIR), line) === 'added') log(`ledger: recorded ${line.postId}`);
+  } catch (e) {
+    log(`ledger: could not record the post (${(e && e.message) || e})`);
+  }
 }
 
 // The outcome as a macOS notification (terminal-notifier); clicking opens the post in shippost.

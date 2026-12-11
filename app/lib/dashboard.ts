@@ -97,7 +97,7 @@ export function nextStepOf(lines: DashLine[], campaigns: DashCampaign[] = [], ma
 }
 
 /**
- * PURE. A project's card. `posts` is the count of posts sent per social, from the ledger once it exists.
+ * PURE. A project's card. `posts` is the count of posts sent per social, from the ledger (lib/ledger.ts postCounts).
  * A not-planned social keeps its line but is left out of "n of m plugged" and of the next step.
  */
 export function cardOf(p: DashProject, all: DashProject[], posts?: Partial<Record<string, number>>): DashCard {
