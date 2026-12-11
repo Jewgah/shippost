@@ -2,12 +2,13 @@
 // `<draftsDir>/ledger.jsonl`. The ONE writer for it is appendLedger below, so the Facebook and
 // Instagram posters (SP-FB, SP-IG) call it when they land, exactly like the X and LinkedIn posters.
 //
-// Imported by app/scripts/x-post.mjs and app/scripts/linkedin-post.mjs through Node's type
+// Imported by app/scripts/x-post.mjs, app/scripts/fb-post.mjs and app/scripts/linkedin-post.mjs through Node's type
 // stripping (like lib/xOauth.ts), so this file uses erasable TypeScript only, node built-ins only,
 // and no relative import. No `server-only`: the scripts run outside Next.
 //
 // Who writes a line:
 //  - x-post.mjs, when a job ends posted (the whole chain is on X): channel "x", the chain's first id;
+//  - fb-post.mjs, when a Facebook job ends posted: channel "facebook", the Graph post id (a Reel: its video id), cost null;
 //  - linkedin-post.mjs, when a run ends posted with no error (an error means half posted: it is
 //    rolled back, the same rule as GET /api/linkedin);
 //  - POST /api/pick ("I posted this", any channel): a hand line, no post id, cost null;
@@ -246,15 +247,35 @@ export function postingProject(registryText: string | null, brandName: string | 
   return { id: def, accounts };
 }
 
+/**
+ * PURE. The accounts of project `id` in the registry text, or {} when it is not listed (or there is
+ * no registry). The project's own entry only: another project's accounts never stand in for it.
+ */
+export function projectAccounts(registryText: string | null, id: string): AccountsOf {
+  if (!registryText || !BRAND_ID_RE.test(id)) return {};
+  let raw: Record<string, unknown>;
+  try {
+    raw = JSON.parse(registryText);
+  } catch {
+    return {};
+  }
+  const brands = Array.isArray(raw?.brands) ? (raw.brands as Record<string, unknown>[]) : [];
+  const entry = brands.find((b) => b && typeof b === "object" && b.id === id);
+  return entry?.accounts && typeof entry.accounts === "object" ? (entry.accounts as AccountsOf) : {};
+}
+
+/** `~/.shippost/brands.json` (HOME decides), or null when it is absent. */
+export function readRegistryText(): string | null {
+  try {
+    return fs.readFileSync(path.join(os.homedir(), ".shippost", "brands.json"), "utf8");
+  } catch {
+    return null;
+  }
+}
+
 /** The default project for a poster: reads `~/.shippost/brands.json` (HOME decides). */
 export function readPostingProject(brandName: string | undefined): { id: string; accounts: AccountsOf } {
-  let text: string | null = null;
-  try {
-    text = fs.readFileSync(path.join(os.homedir(), ".shippost", "brands.json"), "utf8");
-  } catch {
-    text = null;
-  }
-  return postingProject(text, brandName);
+  return postingProject(readRegistryText(), brandName);
 }
 
 /** PURE. An account's name: its handle (no leading @), else username, page id, address, else "". */

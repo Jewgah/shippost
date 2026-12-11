@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -166,16 +166,103 @@ describe("/api/queue approve and trigger", () => {
     expect(spawned).toHaveLength(0);
   });
 
-  it("with a keys file: hasKeys is true and trigger is still a 409 (no poster), nothing spawned", async () => {
+  it("with a keys file: hasKeys is true, and trigger on an item not approved is a 409, nothing spawned", async () => {
     const { item } = await (await add("facebook")).json();
     fs.mkdirSync(path.join(home, ".shippost", "keys", "main"), { recursive: true });
     fs.writeFileSync(path.join(home, ".shippost", "keys", "main", "facebook.json"), "{}");
     expect((await (await (await route()).GET(get("?channel=facebook"))).json()).hasKeys).toBe(true);
     const t = await (await route()).POST(post({ channel: "facebook", action: "trigger", id: item.id }));
     expect(t.status).toBe(409);
-    expect((await t.json()).error).toMatch(/not built yet/);
+    expect((await t.json()).error).toMatch(/approve this post/);
     expect(readItem("facebook", item.id).status).toBe("queued");
     expect(spawned).toHaveLength(0);
+  });
+
+  describe("Facebook trigger starts the poster", () => {
+    const TOKEN = "EAA-fake-page-token-main";
+    const keysFile = (brand: string) => path.join(home, ".shippost", "keys", brand, "facebook.json");
+    const writeKeys = (brand: string, token: string) => {
+      fs.mkdirSync(path.dirname(keysFile(brand)), { recursive: true });
+      fs.writeFileSync(keysFile(brand), JSON.stringify({ pageId: "100000000000001", pageToken: token }));
+    };
+    afterEach(() => {
+      for (const b of ["main", ACME]) fs.rmSync(keysFile(b), { force: true });
+      fs.rmSync(queueDir("facebook", ACME), { recursive: true, force: true });
+    });
+    const poster = () => spawned.filter((s) => s.args.some((a) => a.endsWith("fb-post.mjs")));
+
+    it("main project, approved, own keys: spawns fb-post.mjs --job <id> with no --brand; the answers never hold the token", async () => {
+      writeKeys("main", TOKEN);
+      const { item } = await (await add("facebook")).json();
+      await approve("facebook", item.id);
+      const t = await (await route()).POST(post({ channel: "facebook", action: "trigger", id: item.id, image: null }));
+      const body = await t.text();
+      expect(t.status).toBe(200);
+      expect(poster()).toHaveLength(1);
+      const args = poster()[0].args;
+      expect(args.slice(args.findIndex((a) => a.endsWith("fb-post.mjs")) + 1)).toEqual(["--job", item.id]);
+      const list = await (await (await route()).GET(get("?channel=facebook"))).text();
+      expect(body + list).not.toContain(TOKEN);
+    });
+
+    it("another project gets --brand <id>; the main project's keys never stand in for it", async () => {
+      writeKeys("main", TOKEN);
+      const { item } = await (await add("facebook", { date: "2026-12-11_090000" }, cookie)).json();
+      await approve("facebook", item.id, cookie);
+      const refused = await (await route()).POST(post({ channel: "facebook", action: "trigger", id: item.id }, cookie));
+      expect(refused.status).toBe(409);
+      expect((await refused.json()).error).toMatch(/not connected/);
+      expect(poster()).toHaveLength(0);
+      writeKeys(ACME, "EAA-fake-page-token-acme");
+      const ok = await (await route()).POST(post({ channel: "facebook", action: "trigger", id: item.id }, cookie));
+      expect(ok.status).toBe(200);
+      const args = poster()[0].args;
+      expect(args.slice(args.findIndex((a) => a.endsWith("fb-post.mjs")) + 1)).toEqual(["--job", item.id, "--brand", ACME]);
+    });
+
+    it("a failed item is refused by trigger, and requeue puts it back queued and approved", async () => {
+      writeKeys("main", TOKEN);
+      const { item } = await (await add("facebook")).json();
+      await approve("facebook", item.id);
+      const file = path.join(queueDir("facebook"), `${item.id}.json`);
+      fs.writeFileSync(file, JSON.stringify({ ...readItem("facebook", item.id), status: "failed", error: "x: check the Page before retrying" }));
+      expect((await (await route()).POST(post({ channel: "facebook", action: "trigger", id: item.id }))).status).toBe(409);
+      expect(poster()).toHaveLength(0);
+      expect((await (await route()).POST(post({ channel: "facebook", action: "requeue", id: item.id }))).status).toBe(200);
+      expect(readItem("facebook", item.id)).toMatchObject({ status: "queued", approved: true });
+      expect(readItem("facebook", item.id).error).toBeUndefined();
+    });
+
+    it("a 'posting' item whose run died is listed failed with the hint; with a fresh lock it stays posting and trigger is a 409", async () => {
+      writeKeys("main", TOKEN);
+      const { item } = await (await add("facebook")).json();
+      await approve("facebook", item.id);
+      const { item: other } = await (await add("facebook")).json();
+      await approve("facebook", other.id);
+      const file = path.join(queueDir("facebook"), `${item.id}.json`);
+      fs.writeFileSync(file, JSON.stringify({ ...readItem("facebook", item.id), status: "posting" }));
+      const lock = path.join(queueDir("facebook"), ".lock");
+      fs.writeFileSync(lock, "1");
+      const live = (await (await (await route()).GET(get("?channel=facebook"))).json()).items.find((i: { id: string }) => i.id === item.id);
+      expect(live.status).toBe("posting");
+      expect((await (await route()).POST(post({ channel: "facebook", action: "trigger", id: other.id }))).status).toBe(409);
+      expect(poster()).toHaveLength(0);
+      fs.rmSync(lock);
+      const dead = (await (await (await route()).GET(get("?channel=facebook"))).json()).items.find((i: { id: string }) => i.id === item.id);
+      expect(dead.status).toBe("failed");
+      expect(dead.error).toContain("check the Page before retrying");
+      expect(readItem("facebook", item.id).status).toBe("failed");
+    });
+
+    it("Instagram with keys is still refused: no poster for it", async () => {
+      writeKeys("main", TOKEN);
+      fs.writeFileSync(path.join(home, ".shippost", "keys", "main", "instagram.json"), "{}");
+      const { item } = await (await add("instagram")).json();
+      const t = await (await route()).POST(post({ channel: "instagram", action: "trigger", id: item.id }));
+      expect(t.status).toBe(409);
+      expect(spawned).toHaveLength(0);
+      fs.rmSync(path.join(home, ".shippost", "keys", "main", "instagram.json"));
+    });
   });
 
   it("refuses to approve an Instagram item with no image or video, and the item stays queued and unapproved", async () => {

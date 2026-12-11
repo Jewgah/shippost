@@ -10,8 +10,9 @@ export function isChannel(v: unknown): v is Channel {
 
 /**
  * The channels served by the one generic queue (/api/queue). LinkedIn and X keep their own queue
- * routes and posters (/api/linkedin, /api/x-queue). Nothing is posted on these by the app: TikTok
- * is posted by hand ("Post by hand", then "Mark as posted"), the other three wait for their poster.
+ * routes and posters (/api/linkedin, /api/x-queue). Facebook posts through this queue's trigger
+ * (app/scripts/fb-post.mjs, to the project's own Page); TikTok is posted by hand ("Post by hand",
+ * then "Mark as posted"); Instagram and Reddit wait for their poster.
  */
 export const QUEUE_CHANNELS = ["facebook", "instagram", "reddit", "tiktok"] as const;
 export type QueueOnlyChannel = (typeof QUEUE_CHANNELS)[number];

@@ -13,7 +13,8 @@ import { ConnectionLine } from "./ChannelQueueBoard";
  * A Facebook, Instagram or Reddit home, on the pattern of /x: generate, cadence, the drafts. A line
  * says whether the selected project has keys for the channel (lib/brands.ts accountsView: "missing"
  * is no keys file, the same test as /api/queue's hasKeys) and links to Settings: drafts are still
- * generated, edited and approved, and wait in the queue (no poster exists for these channels yet).
+ * generated, edited and approved in the queue; Facebook posts an approved one on a click (fb-post.mjs),
+ * Instagram and Reddit have no poster yet.
  */
 export default async function ChannelHome({ channel }: { channel: QueueOnlyChannel }) {
   const status = getStatus();

@@ -330,9 +330,11 @@ written directly in the social app does not appear, and neither does a hand mark
 The top bar has one tab per channel: LinkedIn, X, Facebook, Instagram, Reddit and TikTok (a select on a phone).
 The four newer tabs work like X: generate 5 drafts, edit them with AI, mark one posted or "Not for me",
 and add an option to that channel's own queue (`<draftsDir>/<channel>/.queue/`, or the project's
-`<draftsDir>/brands/<id>/<channel>/.queue/`). shippost posts nothing on these four channels: queued
-posts are approved in the queue and wait there. The Facebook, Instagram and Reddit tabs say whether the
-selected project has a keys file for it (`~/.shippost/keys/<id>/<channel>.json`), with a link to Settings.
+`<draftsDir>/brands/<id>/<channel>/.queue/`). Queued posts are approved in the queue. Facebook posts
+them to the project's Page on a click once its keys are set (see "Facebook and Instagram posting"
+below); Instagram and Reddit posts wait in the queue; TikTok is posted by hand. The Facebook, Instagram
+and Reddit tabs say whether the selected project has a keys file for it
+(`~/.shippost/keys/<id>/<channel>.json`), with a link to Settings.
 
 Each channel's text rules live in one table, `app/lib/channelRules.ts`, with the source of every value.
 The queue refuses a post over the limit, and the generator is told the same rules:
@@ -364,6 +366,80 @@ the other socials. In the TikTok queue:
 3. Once the video is live, paste the post's address and click **Mark as posted**. The item becomes
    posted and the ledger gets one line (the project, the TikTok handle from the registry, the address,
    the draft and option, kind `video`), so it shows on **Activity**. Marking it again adds nothing.
+
+## Facebook and Instagram posting
+
+**Facebook works today; Instagram is not built yet** (it will reuse the same Meta app). An approved post
+in the Facebook queue gets a **Post** button once the selected project has its own keys file. The click
+starts `node app/scripts/fb-post.mjs --job <id> [--brand <project id>]`, which publishes that one post to
+that project's Page with that project's token. A project with no keys file of its own posts nothing:
+another project's token never stands in for it.
+
+What goes out, decided by the post's file:
+
+- no file: a text post (`POST /{page-id}/feed`, the text as `message`);
+- an image (png, jpg, gif, webp): a photo post (`POST /{page-id}/photos`, the image and the text as `caption`);
+- an `.mp4` (the option's `_Video:_` line): a Reel (`/{page-id}/video_reels`: start, the upload to
+  `rupload.facebook.com`, finish with `video_state=PUBLISHED`). Meta's specs: mp4, 9:16, 3 to 90 seconds,
+  at most 30 Reels published through the API per 24 hours.
+
+Candidate images in the queue's `.visuals/` folder are not sent: only the post's own file is.
+
+**Setup, once per project (about 15 minutes):**
+
+1. **A Facebook Page** for the project, and a Facebook account with full control of it.
+2. **A Meta developer app** at developers.facebook.com (My Apps > Create App), with Facebook Login.
+   Standard access is enough for an app used only by its own developer.
+3. **Put the app in Live mode** (App settings). Meta: "Any data generated while an app is in Development
+   mode, such as test posts, can only be seen by role users." A post sent while the app is in Development
+   mode is visible to you only.
+4. **Get a user token with the three permissions** `pages_show_list`, `pages_read_engagement` and
+   `pages_manage_posts` (Graph API Explorer: pick the app, add the permissions, Generate Access Token).
+5. **Make it a Page token that does not expire.** Exchange the short-lived user token for a long-lived
+   one (`GET /oauth/access_token?grant_type=fb_exchange_token&client_id=<app id>&client_secret=<app secret>&fb_exchange_token=<token>`),
+   then read `GET /{your user id}/accounts` with it: the `access_token` beside your Page is the Page
+   token. Meta: "Long-lived Page access token do not have an expiration date and only expire or are
+   invalidated under certain conditions" (a password change, a removed app, a lost Page role).
+6. **Write the keys file** `~/.shippost/keys/<project id>/facebook.json` (the main project too, under
+   its own id) and make it private:
+
+   ```bash
+   printf 'project id (as on the Projects page): '; read -r PROJECT
+   mkdir -p ~/.shippost/keys/"$PROJECT"
+   # write {"pageId": "...", "pageToken": "..."} into that folder's facebook.json, then:
+   chmod 600 ~/.shippost/keys/"$PROJECT"/facebook.json
+   ```
+
+7. **Check it:** `node app/scripts/fb-post.mjs --check --brand <project id>` reads the Page name once
+   and prints it. (The Check button on the Projects page does not cover Facebook yet.)
+
+**What happens when it goes wrong** (the same rules as the X poster):
+
+- Facebook refuses the post (an HTTP 4xx, e.g. a missing permission, or a Reel start refused): the post
+  goes back to the queue, still approved, with Facebook's message. Nothing was published; press Post again
+  once fixed.
+- Facebook answers 5xx, or no answer comes back (network error, timeout): the post is marked **failed**,
+  "check the Page before retrying", and nothing is sent again on its own, since it may have gone out.
+  Look at the Page, then **Back to the queue** (to retry) or **Remove**. A run that stopped half way
+  (machine asleep, app restarted) shows the same way.
+- A post that went out gets a link to it and one line on **Activity** (cost: none).
+
+The Page token is never printed, logged, written into the queue or the ledger, nor returned by the app.
+
+**ASSUMED, not checked against a real Page yet** (no Page, app or token existed when this was built):
+
+- the post's address: `https://www.facebook.com/<post id>` for a text or photo post,
+  `https://www.facebook.com/reel/<video id>` for a Reel (no Meta page read gives the format);
+- that a photo file is taken under the multipart name `source` (Meta: "historically people have used
+  `source`");
+- that a Reel is visible right after `finish`: Meta processes the video afterwards and may still reject it
+  (wrong ratio or length); shippost does not read its status afterwards;
+- the Graph API version `v27.0`, the one in Meta's examples on 2026-12-11.
+
+Sources (read 2026-12-11): developers.facebook.com/docs/pages-api/posts,
+/docs/graph-api/reference/page/photos/, /docs/video-api/guides/reels-publishing,
+/docs/facebook-login/guides/access-tokens/get-long-lived, /docs/development/build-and-test/app-modes,
+/docs/graph-api/reference/page/, /docs/graph-api/guides/error-handling.
 
 ## Publish ritual (~2 min)
 

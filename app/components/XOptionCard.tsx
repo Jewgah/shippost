@@ -12,7 +12,7 @@ import { PillarTag, ScoreBadge, StarBadge } from "./badges";
 // X: "Open in X" hands the post to X's own compose window (text only). "Add to queue" puts the
 // option in the X queue (top bar), which renders its 16:9 images and posts the whole chain through
 // the X API on a click there. The other channels add the post to their queue (/api/queue), where it
-// is approved and waits: nothing is posted on them yet. The counter follows lib/channelRules.ts.
+// is approved (Facebook then posts on a click there; the others wait). The counter follows lib/channelRules.ts.
 
 function PostBox({ label, text, openInX, channel }: { label: string; text: string; openInX?: boolean; channel: Channel }) {
   const [copied, setCopied] = useState(false);

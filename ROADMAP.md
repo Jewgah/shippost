@@ -2,6 +2,18 @@
 
 A running log of notable changes, most recent first.
 
+## feat(facebook): approved posts publish to the project's Facebook Page (2026-12-11)
+
+**Problem:** the Facebook queue could approve a post but never send it: the trigger always answered 409.
+
+**Solution:** a new poster, `app/scripts/fb-post.mjs --job <id> [--brand <project id>]`, publishes one queued Facebook item through the Graph API with the Page token of that project's own keys file, `~/.shippost/keys/<project>/facebook.json` `{pageId, pageToken}` (the main project included): a text post to `/{page}/feed`, an image to `/{page}/photos`, an `.mp4` as a Reel (`/{page}/video_reels` start, the bytes to rupload.facebook.com, finish PUBLISHED). A posted item gets its `url` and one ledger line (kind text, image or video, cost null). A 4xx sends the item back to the queue with Facebook's message; a 5xx, a timeout or a network error marks it failed with "check the Page before retrying", never retried on its own. `--check` reads the Page name once. POST /api/queue `{channel: "facebook", action: "trigger"}` starts the poster for an approved, queued item when the selected project has its own keys file, refuses while a Facebook run of that project holds its lock, and a new `requeue` action puts a failed item back. A "posting" item whose run died is listed failed. The Facebook board shows a Post button, and the posts going out, posted (with a link) and failed (with the error, Back to the queue and Remove). The token never reaches stdout, a log, an item, the ledger or an API answer. README: "Facebook and Instagram posting".
+
+**Changed from the task line:** the keys live in the per-project layout (`keys/<project>/facebook.json`), not `~/.shippost/meta-keys.json`; the Facebook tab stays listed without keys (the always-listed tabs of the channel-tabs work are pinned by their checks). Not built: the Check button for Facebook on the Projects page (it would change how an unchecked Facebook account counts on the dashboard), Instagram posting, and anything on the generator side.
+
+**Not confirmed:** nothing was sent to a real Page (no Page, app or token yet); the post address formats and that a Reel is visible right after finish are ASSUMED (README).
+
+**Files changed:** `app/scripts/fb-post.mjs`, `app/app/api/queue/route.ts`, `app/components/ChannelQueueBoard.tsx`, `app/lib/{ledger,channelMeta}.ts`, `app/test/{fbPost,channelQueue}.test.ts`, `README.md`.
+
 ## feat(x): post with a new X app (OAuth 2.0), the old keys keep working, and the price on the queue card (2026-12-11)
 
 **Problem:** X disables OAuth 1.0a for every newly created app (docs read 2026-12-10: "scheduled to be retired on March 31, 2027"), and shippost could only sign OAuth 1.0a: a brand-new X account could not post. The queue also showed nothing about what a post costs, and the ledger counted X posts as 0 unless a price was typed in the config.

@@ -12,19 +12,24 @@ import { TEXT_RULES, mediaProblem, textProblem, titleProblem } from "@/lib/chann
 import { loadConfig } from "@/lib/config";
 import { accountName, appendLedger } from "@/lib/ledger";
 import { recordPick } from "@/lib/voice";
-import { ATTACHED, VIDEO, attachVideoError, imagesFor, isQueueId, itemPath, listQueue, readItem, writeItem, type QueueItem } from "@/lib/linkedinQueue";
+import { ATTACHED, VIDEO, attachVideoError, imagesFor, isQueueId, itemPath, listQueue, queueDir, readItem, writeItem, type QueueItem } from "@/lib/linkedinQueue";
+import { spawnDetached } from "@/lib/spawnDetached";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// The one queue for the channels that have no poster: Facebook, Instagram, Reddit and TikTok
-// (lib/channelMeta.ts QUEUE_CHANNELS). LinkedIn and X keep /api/linkedin and /api/x-queue.
-// Items live in `<channel dir>/.queue/` of the selected project (the `shippost-brand` cookie).
-// Nothing here posts and nothing here starts a process:
+// The one queue for Facebook, Instagram, Reddit and TikTok (lib/channelMeta.ts QUEUE_CHANNELS).
+// LinkedIn and X keep /api/linkedin and /api/x-queue. Items live in `<channel dir>/.queue/` of the
+// selected project (the `shippost-brand` cookie). Nothing here talks to a social network:
 //  - GET ?channel=c lists the items and whether the project has a keys file for c (never its content);
 //  - POST {channel, date, option, text} adds a "queued" item from that channel's own draft;
 //  - POST {channel, action: "approve", id, approved?} approves (or un-approves) a queued item;
-//  - POST {channel, action: "trigger", id} is refused: nothing is posted on these channels by the app;
+//  - POST {channel: "facebook", action: "trigger", id} starts app/scripts/fb-post.mjs for an approved,
+//    queued item of a project that has its OWN keys file (lib/brands.ts keysFileFor); the poster posts
+//    to that project's Page with that project's token. On Instagram, Reddit and TikTok it is refused:
+//    nothing is posted on those by the app;
+//  - POST {channel: "facebook", action: "requeue", id} puts a failed Facebook item back in the queue,
+//    for a retry the author decided on after checking the Page;
 //  - POST {channel: "tiktok", action: "posted", id, url} records an approved TikTok item the author
 //    posted by hand (Post by hand on the board): the item becomes "posted" and the ledger gets ONE
 //    line (lib/ledger.ts appendLedger). Nothing is uploaded: no request leaves the server;
@@ -70,12 +75,40 @@ function optionOf(c: QueueOnlyChannel, brand: string | undefined, date: string, 
   return parseDraft(md).options.find((o) => o.n === option) ?? null;
 }
 
+// fb-post.mjs holds `<queue>/.lock` for a whole run and touches it every minute.
+const STALE_MS = 15 * 60 * 1000;
+const fbRunAlive = (brand?: string): boolean => {
+  try {
+    return Date.now() - fs.statSync(path.join(queueDir("facebook", brand), ".lock")).mtimeMs < STALE_MS;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Facebook: "posting" with no fresh lock means the run died (killed, machine asleep): marked failed,
+ * so Back to the queue and Remove work on it. It may have reached the Page, so the error says to look.
+ */
+function settleDeadRuns(items: QueueItem[], brand?: string): QueueItem[] {
+  if (!items.some((i) => i.status === "posting") || fbRunAlive(brand)) return items;
+  return items.map((item) => {
+    if (item.status !== "posting") return item;
+    // Re-read: the run may have finished between the listing and the lock check.
+    const now = readItem(item.id, "facebook", brand);
+    if (now?.status !== "posting") return now ? { ...now, channel: "facebook" } : item;
+    const failed: QueueItem = { ...now, channel: "facebook", status: "failed", error: "the posting run stopped before finishing: check the Page before retrying, it may have gone out" };
+    writeItem(failed, brand);
+    return failed;
+  });
+}
+
 export async function GET(req: Request) {
   const c = channelOf(req);
   if (c instanceof NextResponse) return c;
   const brand = brandArg(req);
+  const items = c === "facebook" ? settleDeadRuns(listQueue(c, brand), brand) : listQueue(c, brand);
   return NextResponse.json({
-    items: listQueue(c, brand).map((i) => ({ ...i, media: hasMedia(i, c, brand) })),
+    items: items.map((i) => ({ ...i, media: hasMedia(i, c, brand) })),
     hasKeys: hasKeys(req, c),
   });
 }
@@ -104,6 +137,7 @@ export async function POST(req: Request) {
   if (b.action === "approve") return approve(b, c, brand);
   if (b.action === "trigger") return trigger(req, b, c, brand);
   if (b.action === "posted") return posted(req, b, c, brand);
+  if (b.action === "requeue") return requeue(b, c, brand);
   if (b.action !== undefined) return bad("unknown action");
   return add(b, c, brand);
 }
@@ -167,13 +201,40 @@ function approve(b: Record<string, unknown>, c: QueueOnlyChannel, brand?: string
   return NextResponse.json({ ok: true, item: next });
 }
 
-/** No poster exists for these channels: a post never goes out from here, with or without keys. The item is not touched. */
+/**
+ * Facebook: start the poster for an approved, queued item, when the selected project has its own keys
+ * file. The other channels have no poster: refused, the item not touched. Nothing is started on a refusal.
+ */
 function trigger(req: Request, b: Record<string, unknown>, c: QueueOnlyChannel, brand?: string) {
   if (!isQueueId(b.id)) return bad("invalid id");
-  if (!readItem(b.id, c, brand)) return bad("no such queue item", 404);
+  const item = readItem(b.id, c, brand);
+  if (!item) return bad("no such queue item", 404);
   if (!hasKeys(req, c)) return bad(`${CHANNEL_LABEL[c]} is not connected: approved posts wait in the queue`, 409);
-  return bad(`posting to ${CHANNEL_LABEL[c]} is not built yet: approved posts wait in the queue`, 409);
+  if (c !== "facebook") return bad(`posting to ${CHANNEL_LABEL[c]} is not built yet: approved posts wait in the queue`, 409);
+  if (item.status !== "queued") return bad(`this post is ${item.status}, not queued`, 409);
+  if (!item.approved) return bad("approve this post before posting it", 409);
+  if (fbRunAlive(brand)) return bad("a Facebook post of this project is going out right now, wait for it", 409);
+  // The author's own video (`_Video:_`) goes out as a Reel when no file was set on the item.
+  const asset = item.asset || (item.attachVideo && attachVideoError(item.attachVideo) === null ? item.attachVideo : null);
+  writeItem({ ...item, channel: c, asset, error: undefined }, brand);
+  // Built from the validated id and the cookie's listed project only. The main project gets no --brand.
+  spawnDetached(fbPoster(), ["--job", item.id, ...(brand ? ["--brand", brand] : [])], path.join(queueDir(c, brand), `${item.id}.log`));
+  return NextResponse.json({ ok: true, started: true, id: item.id });
 }
+
+/** A failed Facebook item goes back to the queue, still approved: the author checked the Page first. */
+function requeue(b: Record<string, unknown>, c: QueueOnlyChannel, brand?: string) {
+  if (c !== "facebook") return bad(`only a failed Facebook post goes back to the queue, not ${CHANNEL_LABEL[c]}`);
+  if (!isQueueId(b.id)) return bad("invalid id");
+  const item = readItem(b.id, c, brand);
+  if (!item) return bad("no such queue item", 404);
+  if (item.status !== "failed") return bad(`this post is ${item.status}: only a failed one goes back`, 409);
+  const next: QueueItem = { ...item, channel: c, status: "queued", error: undefined };
+  writeItem(next, brand);
+  return NextResponse.json({ ok: true, item: next });
+}
+
+const fbPoster = () => path.join(loadConfig().resolved.repoRoot, "app", "scripts", "fb-post.mjs");
 
 const URL_MAX = 2000;
 

@@ -17,6 +17,9 @@ type Item = {
   /** The author's own video (`_Video:_`), an absolute path on this machine. */
   attachVideo?: string;
   error?: string;
+  /** Facebook, once posted: the post's address. */
+  url?: string;
+  postedAt?: string;
 };
 type Queue = { items: Item[]; hasKeys: boolean };
 
@@ -25,8 +28,8 @@ const btn =
 
 /**
  * The account line, shared by the channel page and its queue, from ONE test: does the selected
- * project have a keys file for this channel (lib/brands.ts keysFileFor). No poster exists yet, so
- * either way approved posts wait.
+ * project have a keys file for this channel (lib/brands.ts keysFileFor). Facebook with keys posts an
+ * approved item on Post; Instagram and Reddit have no poster yet, so approved posts wait.
  */
 export function ConnectionLine({ channel, hasKeys }: { channel: QueueOnlyChannel; hasKeys: boolean }) {
   // TikTok is posted by hand: there are no keys to connect, so no Settings link.
@@ -38,7 +41,11 @@ export function ConnectionLine({ channel, hasKeys }: { channel: QueueOnlyChannel
     );
   return (
     <p role="status" className="rounded-lg border border-border bg-surface/60 px-3 py-2 text-sm text-muted">
-      {hasKeys ? `Keys found: posting to ${CHANNEL_LABEL[channel]} is not built yet, approved posts wait in the queue.` : "Not connected: approved posts wait in the queue."}{" "}
+      {hasKeys
+        ? channel === "facebook"
+          ? "Connected: an approved post goes to this project's Facebook Page when you press Post."
+          : `Keys found: posting to ${CHANNEL_LABEL[channel]} is not built yet, approved posts wait in the queue.`
+        : "Not connected: approved posts wait in the queue."}{" "}
       <Link href="/settings" className="cursor-pointer text-accent underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
         {hasKeys ? "Settings" : `Connect ${CHANNEL_LABEL[channel]} in Settings`}
       </Link>
@@ -46,9 +53,11 @@ export function ConnectionLine({ channel, hasKeys }: { channel: QueueOnlyChannel
   );
 }
 
-// The Facebook / Instagram / Reddit / TikTok queue (POST /api/queue). Items are approved here and
-// wait: there is no poster for these channels, so this board has no Post button. TikTok's approved
-// items get "Post by hand" instead (HandPost below): the app copies, links and records, never uploads.
+// The Facebook / Instagram / Reddit / TikTok queue (POST /api/queue). Items are approved here.
+// Facebook: an approved item gets a Post button when the project has its keys file, and the board
+// also lists the posts going out, posted (with their link) and failed (with Back to the queue).
+// Instagram and Reddit have no poster: approved items wait. TikTok's approved items get "Post by
+// hand" instead (HandPost below): the app copies, links and records, never uploads.
 export default function ChannelQueueBoard({
   channel,
   pollMs = 3_000,
@@ -86,6 +95,9 @@ export default function ChannelQueueBoard({
   }, [load, pollMs]);
 
   const queued = (q?.items ?? []).filter((i) => i.status === "queued");
+  // Only Facebook has a poster here: the other boards keep showing their queued items only.
+  // The 10 most recent: posted items stay in the queue folder for good.
+  const done = channel === "facebook" ? (q?.items ?? []).filter((i) => i.status !== "queued").reverse().slice(0, 10) : [];
   useEffect(() => onCount?.(queued.length), [queued.length, onCount]);
 
   const send = async (id: string, body: Record<string, unknown> | null) => {
@@ -128,6 +140,11 @@ export default function ChannelQueueBoard({
             </div>
           </div>
           <p className="line-clamp-3 whitespace-pre-line text-sm text-fg/90">{i.text}</p>
+          {channel === "facebook" && i.error && (
+            <p role="alert" className="break-words text-xs text-red-400">
+              Not posted: {i.error}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -145,6 +162,14 @@ export default function ChannelQueueBoard({
               Open the draft
             </Link>
           </div>
+          {channel === "facebook" && i.approved && q?.hasKeys && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={() => send(i.id, { action: "trigger" })} disabled={Boolean(busyId)} className={primary}>
+                {busyId === i.id ? "Starting…" : "Post"}
+              </button>
+              <span className="text-xs text-muted">Posts it now to this project&apos;s Facebook Page.</span>
+            </div>
+          )}
           {channel === "tiktok" && i.approved && <HandPost item={i} busy={Boolean(busyId)} onPosted={(url) => send(i.id, { action: "posted", url })} />}
           {errs[i.id] && (
             <p role="alert" className="text-xs text-red-400">
@@ -153,6 +178,54 @@ export default function ChannelQueueBoard({
           )}
         </section>
       ))}
+      {done.length > 0 && (
+        <div className="space-y-3">
+          <h3 className="text-sm font-semibold text-muted">Sent</h3>
+          {done.map((i) => (
+            <section key={i.id} className="space-y-2 rounded-2xl border border-border bg-surface/60 p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold text-fg">{i.topic || i.draft}</span>
+                <span
+                  className={`rounded-full border px-2 py-0.5 text-xs ${
+                    i.status === "posted" ? "border-emerald-500/40 text-emerald-400" : i.status === "failed" ? "border-red-500/40 text-red-400" : "border-accent/40 text-accent"
+                  }`}
+                >
+                  {i.status === "posting" ? "Posting…" : i.status === "posted" ? "Posted" : "Failed"}
+                </span>
+              </div>
+              <p className="line-clamp-2 whitespace-pre-line text-sm text-fg/80">{i.text}</p>
+              {i.status === "posted" && i.url && (
+                <a href={i.url} target="_blank" rel="noopener noreferrer" className={`${btn} inline-flex items-center text-accent`}>
+                  Open the post on Facebook
+                </a>
+              )}
+              {i.status === "failed" && (
+                <>
+                  {i.error && (
+                    <p role="alert" className="break-words text-xs text-red-400">
+                      {i.error}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" onClick={() => send(i.id, { action: "requeue" })} disabled={Boolean(busyId)} className={btn}>
+                      Back to the queue
+                    </button>
+                    <button type="button" onClick={() => send(i.id, null)} disabled={Boolean(busyId)} className={`${btn} hover:text-red-400`}>
+                      Remove
+                    </button>
+                    <span className="text-xs text-muted">Look at the Page first: the post may already be on it.</span>
+                  </div>
+                </>
+              )}
+              {errs[i.id] && (
+                <p role="alert" className="text-xs text-red-400">
+                  {errs[i.id]}
+                </p>
+              )}
+            </section>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
