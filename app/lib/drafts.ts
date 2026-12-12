@@ -1,5 +1,6 @@
 import type { CommentLinks } from "./firstComment";
 import "server-only";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { loadConfig } from "./config";
@@ -122,6 +123,24 @@ export function deleteOption(date: string, option: number, channel: Channel = "l
   }
   fs.writeFileSync(file, md, "utf8");
   return { remaining, draftDeleted: false };
+}
+
+/**
+ * Replace a draft file's whole text: written under a temp name next to it, then renamed over it,
+ * so no reader (the board, the engine, the poster) ever sees half a file. The file's mode is kept,
+ * and a symlinked draft keeps its link (the real file is the one replaced).
+ */
+export function writeDraftFile(file: string, md: string): void {
+  const real = fs.realpathSync(file);
+  const mode = fs.statSync(real).mode & 0o7777;
+  const tmp = `${real}.${process.pid}.${crypto.randomBytes(3).toString("hex")}.tmp`;
+  try {
+    fs.writeFileSync(tmp, md, { encoding: "utf8", mode });
+    fs.chmodSync(tmp, mode); // the umask may have narrowed it
+    fs.renameSync(tmp, real);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
 }
 
 /**

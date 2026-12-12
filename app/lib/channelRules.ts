@@ -21,7 +21,8 @@
 //    (shippost posts it by hand, no photo mode). No hashtag cap is printed there. Whether a link in
 //    a caption is clickable is not printed: ASSUMED not clickable.
 //  - LinkedIn: the Posts API reference only says a too-long `commentary` is FIELD_LENGTH_TOO_LONG;
-//    3000 is the limit engine/edit.sh already writes to: ASSUMED. Not enforced by any route here.
+//    3000 is the limit engine/edit.sh already writes to: ASSUMED. Enforced by the board's hand edit
+//    (PATCH /api/drafts/[date]); /api/linkedin checks the same 3000 on the queued text.
 //  - X: lib/xText.ts (twitter-text v3 weights, 280).
 
 import { CHANNEL_LABEL as LABEL, type Channel } from "./channelMeta";

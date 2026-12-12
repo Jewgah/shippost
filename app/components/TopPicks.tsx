@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import type { DraftOption } from "@/lib/draftParser";
+import { humanizeText, type DraftOption } from "@/lib/draftParser";
+import { TEXT_RULES } from "@/lib/channelRules";
 import { PillarTag, ScoreBadge } from "./badges";
 import LinkedInPreview from "./LinkedInPreview";
 import VideoStudio from "./VideoStudio";
@@ -78,6 +79,10 @@ export default function TopPicks({
   const [aiBusy, setAiBusy] = useState<number | null>(null);
   // Cards picked on this page, per option, until the item exists to hold them.
   const [picks, setPicks] = useState<Record<number, string>>({});
+  // The pencil: the post typed by hand in place of its preview. Held with its option number, so
+  // hovering the list can change the post shown, never the one being saved.
+  const [hand, setHand] = useState<{ n: number; text: string } | null>(null);
+  const [handBusy, setHandBusy] = useState(false);
 
   // Video job state per option (queued, running, waiting, done, failed), for the media badges.
   const [jobs, setJobs] = useState<Record<number, string>>({});
@@ -130,6 +135,7 @@ export default function TopPicks({
   }
 
   const item = queue.find((q) => q.option === active.n);
+  const editing = hand?.n === active.n;
   // A post with a link (section C) always gets a card. One without goes out with no first comment,
   // like the viral post, unless the author picks a card here ("" = none).
   const chosen = picks[active.n] ?? item?.authorCard ?? (active.firstComment ? defaults[active.n] ?? "hakolkal" : "");
@@ -163,6 +169,7 @@ export default function TopPicks({
   const act = async (kind: "approve" | "unapprove" | "post") => {
     // Approving mid-rewrite would queue the wording that is about to be replaced.
     if (aiBusy !== null && kind !== "unapprove") return setMsg("A rewrite is running: wait for it to finish, then read the post.");
+    if (editing && kind !== "unapprove") return setMsg("Save or cancel the text you are editing first.");
     setBusy(kind);
     setMsg(null);
     try {
@@ -246,6 +253,32 @@ export default function TopPicks({
       setAiBusy(null);
     }
   };
+
+  // The pencil's Save: the typed text becomes the option's post in the draft (PATCH /api/drafts).
+  // Same rule as a rewrite, applied by the server: a queued item takes the new text, its approval comes off.
+  const saveHand = async () => {
+    if (!hand || handBusy) return;
+    setHandBusy(true);
+    setMsg(null);
+    try {
+      const r = await fetch(`/api/drafts/${encodeURIComponent(date)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ option: hand.n, text: hand.text }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+      setHand(null);
+      setMsg(!j.changed ? "No change to save." : j.unapproved ? "Text saved. It was approved with the old text, so the approval is off: approve it again." : "Text saved.");
+      router.refresh();
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setHandBusy(false);
+    }
+  };
+  const handLength = hand ? humanizeText(hand.text.trim()).length : 0;
+  const handMax = TEXT_RULES.linkedin.maxLength;
 
   // The same box, for the media: the Media box takes the instruction and starts the render.
   const mediaEdit = async () => {
@@ -384,7 +417,15 @@ export default function TopPicks({
                       Edit
                     </Link>
                   ) : (
-                    <button type="button" onClick={() => setAiOpen((v) => !v)} aria-expanded={aiOpen} className="rounded-md border border-border px-2 py-1 text-xs text-muted hover:border-accent/60 hover:text-fg">
+                    <button
+                      type="button"
+                      onClick={() => setAiOpen((v) => !v)}
+                      aria-expanded={aiOpen}
+                      // A rewrite landing under the open editor would be overwritten by its Save.
+                      disabled={editing}
+                      title={editing ? "Save or cancel the text you are editing first" : undefined}
+                      className="rounded-md border border-border px-2 py-1 text-xs text-muted hover:border-accent/60 hover:text-fg disabled:opacity-40"
+                    >
                       Edit
                     </button>
                   )}
@@ -410,7 +451,7 @@ export default function TopPicks({
                 </div>
               </div>
 
-              {aiOpen && item?.status !== "posting" && (
+              {aiOpen && !editing && item?.status !== "posting" && (
                 <div className="flex flex-wrap items-end gap-2 rounded-md border border-border bg-elevated p-3">
                   <label className="min-w-0 flex-1 text-xs text-muted">
                     What should change? Say it in your own words, then pick what it applies to.
@@ -439,9 +480,61 @@ export default function TopPicks({
               {/* Wide screens: the post (3/5) on the left, the video panel and the
                   rest of the option beside it, so nothing hides behind a scroll. */}
               <div className="grid gap-4 2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-                <div className="max-h-[calc(100vh-13rem)] overflow-y-auto">
-                  {/* key remounts the preview per post */}
-                  <LinkedInPreview key={active.n} companyPost={active.companyPost} brandName={brandName} hasLogo={hasLogo} companyMode={false} authorName={authorName} hasAvatar={hasAvatar} {...media} />
+                <div className="relative max-h-[calc(100vh-13rem)] overflow-y-auto">
+                  {editing && hand ? (
+                    <div className="space-y-2">
+                      <textarea
+                        aria-label="The post text"
+                        value={hand.text}
+                        onChange={(e) => setHand({ n: hand.n, text: e.target.value })}
+                        onKeyDown={(e) => {
+                          if (handBusy) return;
+                          if (e.key === "Escape") (e.preventDefault(), setHand(null));
+                          else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) (e.preventDefault(), saveHand());
+                        }}
+                        rows={16}
+                        autoFocus
+                        disabled={handBusy}
+                        className="block w-full resize-y rounded-md border border-border bg-bg px-3 py-2 text-sm leading-snug text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-60"
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button type="button" onClick={saveHand} disabled={handBusy || !hand.text.trim() || handLength > handMax} className="rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50">
+                          {handBusy ? "Saving…" : "Save"}
+                        </button>
+                        <button type="button" onClick={() => setHand(null)} disabled={handBusy} className="rounded-md border border-border px-3 py-1.5 text-xs text-muted hover:text-fg disabled:opacity-50">
+                          Cancel
+                        </button>
+                        <span className="text-xs text-muted">⌘⏎ saves · Esc cancels</span>
+                        <span className={`ml-auto font-mono text-xs ${handLength > handMax ? "text-red-400" : "text-muted"}`}>
+                          {handLength}/{handMax}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      {/* key remounts the preview per post */}
+                      <LinkedInPreview key={active.n} companyPost={active.companyPost} brandName={brandName} hasLogo={hasLogo} companyMode={false} authorName={authorName} hasAvatar={hasAvatar} {...media} />
+                      {item?.status !== "posting" && (
+                        <button
+                          type="button"
+                          aria-label="Edit the text by hand"
+                          title="Edit the text by hand"
+                          disabled={aiBusy !== null}
+                          onClick={() => {
+                            setAiOpen(false);
+                            setMsg(null);
+                            setHand({ n: active.n, text: active.companyPost });
+                          }}
+                          className="absolute right-2 top-2 rounded-md border border-border bg-surface p-1.5 text-muted shadow-sm hover:border-accent/60 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
+                        >
+                          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M12 20h9" />
+                            <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                          </svg>
+                        </button>
+                      )}
+                    </>
+                  )}
                 </div>
                 <div className="space-y-3">
                   <VideoStudio key={`v${active.n}`} date={date} option={active.n} hasVideo={Boolean(active.video)} hasImage={rendered.includes(active.n)} onImage={() => setMediaNonce((v) => v + 1)} topic={active.topic} visual={active.visual} ask={mediaAsk?.n === active.n ? mediaAsk.text : null} onAskTaken={() => setMediaAsk(null)} />

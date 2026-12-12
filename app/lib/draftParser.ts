@@ -461,6 +461,95 @@ export function removeOptionFromMarkdown(
   return { md: kept.join("\n"), remaining: optionStarts.length - 1, removed: true };
 }
 
+// A post line the draft format would read as structure, with the reason. Saved into section A,
+// such a line would start another option, end the post early, or move into the footer.
+const STRUCTURE_LINES: [RegExp, string][] = [
+  [/^#{2,3}\s+/, "it starts with ## or ###, which begins a new option in the draft file"],
+  [FOOTER_RE, "it starts like the draft's footer (Pillars:, Sources:)"],
+  [A_END_RE, "it is one of the draft's section labels (B, C, D, Why it works, Suggested visuals)"],
+  [VIDEO_LINE_RE, "it is a _Video:_ line, which the draft reads as the post's video"],
+  [/-{3,}\s*$/, "it ends with ---, which the draft reads as a separator"],
+];
+
+/** Why `text` cannot be saved as a post (section A) by hand, naming the line, or null when it can. */
+export function postTextProblem(text: string): string | null {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const hit = STRUCTURE_LINES.find(([re]) => re.test(lines[i]));
+    if (hit) return `line ${i + 1} ("${lines[i].trim().slice(0, 40)}") cannot be saved: ${hit[1]}. Change that line.`;
+  }
+  return null;
+}
+
+/**
+ * Replace section A (the post) of option `option` with `text`: the board's hand edit. Only the
+ * post's own characters change. The A label, the blank lines around the post, a trailing `---`,
+ * every other section and option, and the line endings (CRLF kept) stay byte for byte. A `_Video:_`
+ * line found inside the old post is kept, after the new one. Option boundaries and numbering are
+ * parseDraft's. Null when the draft has no such option; throws when the option has no section A or
+ * when the result would not read back as `text` (check postTextProblem first).
+ */
+export function setCompanyPost(md: string, option: number, text: string): string | null {
+  const eol = md.includes("\r\n") ? "\r\n" : "\n";
+  const post = text.replace(/\r\n?/g, "\n").trim();
+  const lines = md.split(/\r?\n/);
+  const offs: number[] = [];
+  for (let i = 0, p = 0; i < lines.length; i++) {
+    offs.push(p);
+    p += lines[i].length;
+    p += md.startsWith("\r\n", p) ? 2 : md[p] === "\n" ? 1 : 0;
+  }
+  const starts: number[] = [];
+  let footer = lines.length;
+  for (let i = 0; i < lines.length; i++) {
+    if (FOOTER_RE.test(lines[i])) {
+      footer = i;
+      break;
+    }
+    if (/^#{2,3}\s+/.test(lines[i])) starts.push(i);
+  }
+  const headers = starts.map((s) => parseHeader(lines[s]));
+  const numbers = assignNumbers(headers);
+  const t = numbers.findIndex((num, i) => headers[i].parsedHeader && num === option);
+  if (t === -1) return null;
+  const bodyFrom = starts[t] + 1 < lines.length ? offs[starts[t] + 1] : md.length;
+  const endLine = t + 1 < starts.length ? starts[t + 1] : footer;
+  const bodyTo = endLine < lines.length ? offs[endLine] : md.length;
+  const body = md.slice(bodyFrom, bodyTo);
+
+  const a = /\*\*A\.\s*Company post\*\*/i.exec(body);
+  if (!a) throw new Error(`option ${option} has no "A. Company post" section to edit`);
+  const from = a.index + a[0].length;
+  const rest = body.slice(from);
+  const end = A_END_RE.exec(rest);
+  const region = end ? rest.slice(0, end.index) : rest;
+  // The post itself: the region without its surrounding whitespace and a trailing `---` rule.
+  const lead = region.length - region.trimStart().length;
+  let tail = region.trimEnd().length;
+  const rule = /(^|\n)-{3,}$/.exec(region.slice(0, tail));
+  if (rule) tail = region.slice(0, rule.index).trimEnd().length;
+  const old = region.slice(lead, Math.max(lead, tail));
+  const videos = old.split(/\r?\n/).filter((l) => VIDEO_LINE_RE.test(l));
+  const core = [post.split("\n").join(eol), ...videos].join(eol + eol);
+  // An empty section A has no post to stand in for: the new one gets its own lines.
+  const next = old ? region.slice(0, lead) + core + region.slice(tail) : `${eol}${core}${eol}${eol}${region.slice(Math.max(lead, tail))}`;
+  const at = bodyFrom + from;
+  const out = md.slice(0, at) + next + md.slice(at + region.length);
+
+  // Read back: the post is the new text, and nothing else of the draft moved.
+  const was = parseDraft(md);
+  const now = parseDraft(out);
+  const rest0 = (o: DraftOption) => JSON.stringify({ ...o, companyPost: "", raw: "", parsed: true });
+  const same =
+    now.options.length === was.options.length &&
+    [now.title, now.instruction, now.video, now.footer].join("\0") === [was.title, was.instruction, was.video, was.footer].join("\0") &&
+    now.options.every((o, i) =>
+      o.n !== option ? o.raw === was.options[i].raw : o.n === was.options[i].n && o.companyPost === humanizeText(post) && rest0(o) === rest0(was.options[i])
+    );
+  if (!same) throw new Error("this text would not read back as the post in the draft file: check its lines for draft headings or labels");
+  return out;
+}
+
 /**
  * Point option `option` at `videoPath`: its `_Video:_` line is inserted right under the option
  * header, or replaced when the block already has one (extra ones are dropped, so exactly one

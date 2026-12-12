@@ -53,6 +53,10 @@ You can **steer a batch** before generating (a direction, a specific project, or
 **personal-only** (one first-person post per option, the default) and **company mode** (the
 company-page post plus a repost caption, A and B).
 
+On the board's top picks, the pencil on a post's preview lets you **edit the text by hand** where you
+read it (Cmd/Ctrl+Enter saves, Esc cancels). Only that option's post (section A) changes in the draft
+file. As with an AI rewrite, a queued copy of the post takes the new text and loses its approval.
+
 ### Images (optional)
 
 Every option comes with three visual ideas, and the first one carries a ready-to-render

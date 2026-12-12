@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(board): edit a post's text by hand from Top picks (2026-12-12)
+
+**Problem:** the only way to change a post's wording from the board was the AI rewrite; fixing one word meant a prompt and a model run.
+
+**Solution:** a pencil on the post preview opens the text in place (Cmd/Ctrl+Enter saves, Esc cancels, a counter against LinkedIn's 3000). `PATCH /api/drafts/[date]` `{option, text}` replaces only that option's section A (`setCompanyPost`, read back to prove nothing else moved; `postTextProblem` refuses a line the draft would read as structure), written atomically (`writeDraftFile`). It takes the `.generating` lock, refuses while the post is going out, and applies the AI rewrite's rule: the queued item takes the new text and loses its approval (an approved failed item loses it too). A hand edit is logged as a voice example for the main project.
+
+**Not built:** re-approving a failed item does not refresh its text from the draft (true of AI edits too); a video job writing its `_Video:_` line can still race a save by milliseconds.
+
 ## feat(reddit): the 7-day warning follows the Reddit account across projects (2026-12-12)
 
 **Problem:** the subreddit warning counted only the project's own posts, but Reddit judges the account: two projects posting from one Reddit username in the same subreddit got no warning.
