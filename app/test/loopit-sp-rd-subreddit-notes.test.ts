@@ -197,13 +197,17 @@ describe("SP-RD subreddit notes, last posted there and the 7-day warning", () =>
     expect(same(a.acmetest?.lastPostedAt, ledgerAt.acmetest), `SPRD-LAST: r/acmetest's last post is acme's ledger line (got ${JSON.stringify(a.acmetest?.lastPostedAt)})`).toBe(true);
     expect(a.acmetest?.recent, "SPRD-LAST: acme posted in r/acmetest 3 days ago: warn").toBe(true);
 
-    expect(a.acmeshared, "SPRD-LAST: another project's post in r/acmeshared is not acme's").toMatchObject({ note: "One link per week, in the comments.", lastPostedAt: null, recent: false });
+    // Changed 2026-12-12 (author's ruling, "par compte"): Reddit judges the account, and acme and beta share
+    // the Reddit account acme_author, so beta's post there now warns acme too.
+    expect(a.acmeshared?.note, "SPRD-NOTE: acme's own note for r/acmeshared").toBe("One link per week, in the comments.");
+    expect(same(a.acmeshared?.lastPostedAt, ledgerAt.shared), `SPRD-ACCOUNT: beta posted in r/acmeshared from acme's Reddit account: it counts for acme (got ${JSON.stringify(a.acmeshared?.lastPostedAt)})`).toBe(true);
+    expect(a.acmeshared?.recent, "SPRD-ACCOUNT: same Reddit account, 1 day ago: warn").toBe(true);
 
     expect(a.acmeold?.note ?? null, "SPRD-LAST: an item's subreddit with no note has an entry with an empty note").toBe("");
     expect(same(a.acmeold?.lastPostedAt, ledgerAt.acmeold), `r/acmeold's last post (got ${JSON.stringify(a.acmeold?.lastPostedAt)})`).toBe(true);
     expect(a.acmeold?.recent, "SPRD-LAST: 12 days ago: no warning").toBe(false);
 
-    // Another project: its own notes only; acme's post never warns it, its own post does.
+    // Another project: its own notes only, and its own recent post warns it.
     const b0 = await subs("beta");
     expect(b0.acmetest?.note ?? "", "SPRD-PROJECT: acme's note never shows for beta").toBe("");
     expect((await note("acmeshared", "Beta's own rule.", { brand: "beta" })).status).toBe(200);

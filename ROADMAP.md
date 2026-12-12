@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(reddit): the 7-day warning follows the Reddit account across projects (2026-12-12)
+
+**Problem:** the subreddit warning counted only the project's own posts, but Reddit judges the account: two projects posting from one Reddit username in the same subreddit got no warning.
+
+**Solution:** `lastRedditPostAt` and `postedRecently` take the project's Reddit account name (the registry's, through `accountName`), and a ledger line from another project counts when its `account` matches (case-insensitive, `u/` ignored). A project with no Reddit account keeps the per-project rule; two empty accounts never match. The board says "This project or its Reddit account already posted". The SP-RD acceptance test that asserted the old rule now asserts the new one.
+
+**Not built:** a line written while the registry held only the profile address (no username) keeps that address as its account, so it stops matching once a username is added.
+
 ## feat(ads): ad budget per project: read the spend, boost a published post, pause it, never pass the ceiling (2026-12-12)
 
 **Problem:** a project's ad account and ceiling sat in the registry but nothing read the spend, and a published Facebook or Instagram post could not be boosted from shippost. The Activity page said "its spend is not read yet".

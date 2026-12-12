@@ -374,8 +374,9 @@ function saveNote(b: Record<string, unknown>, c: QueueOnlyChannel, brand?: strin
 
 /**
  * GET ?channel=reddit's `subreddits`: one entry per subreddit with a note or targeted by one of the
- * project's items, keyed by its lowercase name. The last post and the 7-day flag come from that
- * project's own Reddit lines in the ledger (by the address's subreddit).
+ * project's items, keyed by its lowercase name. The last post and the 7-day flag come from the
+ * Reddit lines in the ledger (by the address's subreddit) of that project, or of its Reddit account
+ * under any project.
  */
 function subredditsView(req: Request, items: QueueItem[], brand?: string) {
   const notes = readNotes(brand);
@@ -386,13 +387,14 @@ function subredditsView(req: Request, items: QueueItem[], brand?: string) {
   }
   const lines = keys.size ? readLedger(loadConfig().resolved.draftsDir) : [];
   const project = brandFromRequest(req);
+  const account = accountName(getBrand(project)?.accounts.reddit);
   const now = new Date();
   const out: Record<string, { note: string; lastPostedAt: string | null; recent: boolean }> = Object.create(null);
   for (const k of [...keys].sort()) {
     out[k] = {
       note: Object.hasOwn(notes, k) ? notes[k] : "",
-      lastPostedAt: lastRedditPostAt(lines, project, k),
-      recent: postedRecently(lines, project, k, now),
+      lastPostedAt: lastRedditPostAt(lines, project, k, account),
+      recent: postedRecently(lines, project, k, now, account),
     };
   }
   return out;

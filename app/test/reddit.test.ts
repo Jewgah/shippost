@@ -148,6 +148,16 @@ describe("lib/reddit pure helpers", () => {
     expect(postedRecently(lines.slice(2), "acme", "acme_dev", now), "another project, channel, hand mark or subreddit never counts").toBe(false);
     expect(lastRedditPostAt([], "acme", "acme_dev")).toBeNull();
   });
+
+  it("the 7-day warning follows the Reddit account across projects, never an empty one", () => {
+    const now = new Date("2026-12-11T12:00:00.000Z");
+    const other = { at: "2026-12-10T00:00:00.000Z", brand: "beta", channel: "reddit", url: POST_URL, account: "u/Shared_User" };
+    expect(postedRecently([other], "acme", "acme_dev", now, "shared_user"), "same account, other project").toBe(true);
+    expect(lastRedditPostAt([other], "acme", "acme_dev", "shared_user")).toBe(other.at);
+    expect(postedRecently([other], "acme", "acme_dev", now, "someone_else"), "other account").toBe(false);
+    expect(postedRecently([other], "acme", "acme_dev", now), "no account given: project only").toBe(false);
+    expect(postedRecently([{ ...other, account: "" }], "acme", "acme_dev", now, ""), "two empty accounts never match").toBe(false);
+  });
 });
 
 describe("/api/queue reddit: subreddit and title at add", () => {

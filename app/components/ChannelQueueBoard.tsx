@@ -100,7 +100,7 @@ export function ConnectionLine({ channel, hasKeys }: { channel: QueueOnlyChannel
 // the board also lists the posts going out, posted (with their link) and failed (with Back to the queue).
 // TikTok's approved items get "Post by hand" (HandPost below) and Reddit's "Open in Reddit"
 // (RedditHandPost below): the app copies, links and records, never uploads. Reddit also shows each
-// subreddit's note and warns when the project posted there in the last 7 days.
+// subreddit's note and warns when the project, or its Reddit account, posted there in the last 7 days.
 export default function ChannelQueueBoard({
   channel,
   pollMs = 3_000,
@@ -397,7 +397,7 @@ function SubredditNote({ sub, info, onSaved }: { sub: string; info?: SubredditIn
     <div className="space-y-2">
       {info?.recent && (
         <p role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
-          This project already posted in r/{sub} on {day(info.lastPostedAt)}, less than 7 days ago. Many subreddits limit self promotion: check its rules before posting again.
+          This project or its Reddit account already posted in r/{sub} on {day(info.lastPostedAt)}, less than 7 days ago. Many subreddits limit self promotion: check its rules before posting again.
         </p>
       )}
       <div className="rounded-xl border border-border bg-bg/40 p-3">

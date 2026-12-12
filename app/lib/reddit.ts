@@ -49,13 +49,17 @@ export function redditPostOf(url: unknown): { subreddit: string; id: string } | 
   return m ? { subreddit: m[1], id: m[2].toLowerCase() } : null;
 }
 
-type LineLike = { at: string; brand: string; channel: string; url: string };
+type LineLike = { at: string; brand: string; channel: string; url: string; account?: string };
 
-/** That project's latest Reddit post in that subreddit (by its address), or null. A hand mark with no address never counts. */
-export function lastRedditPostAt(ledgerLines: LineLike[], brand: string, subreddit: string): string | null {
+/**
+ * That project's latest Reddit post in that subreddit (by its address), or null. A hand mark with no address never counts.
+ * With `account` (the project's Reddit username), another project's post from that same account counts too:
+ * Reddit judges the account, not the project.
+ */
+export function lastRedditPostAt(ledgerLines: LineLike[], brand: string, subreddit: string, account = ""): string | null {
   let best: string | null = null;
   let bestMs = -Infinity;
-  for (const l of postsIn(ledgerLines, brand, subreddit)) {
+  for (const l of postsIn(ledgerLines, brand, subreddit, account)) {
     const ms = Date.parse(l.at);
     if (ms > bestMs) {
       bestMs = ms;
@@ -65,19 +69,24 @@ export function lastRedditPostAt(ledgerLines: LineLike[], brand: string, subredd
   return best;
 }
 
-/** That project posted in that subreddit within the 7 days before `now`. */
-export function postedRecently(ledgerLines: LineLike[], brand: string, subreddit: string, now: Date): boolean {
-  return postsIn(ledgerLines, brand, subreddit).some((l) => {
+/** That project, or its Reddit account under another project, posted in that subreddit within the 7 days before `now`. */
+export function postedRecently(ledgerLines: LineLike[], brand: string, subreddit: string, now: Date, account = ""): boolean {
+  return postsIn(ledgerLines, brand, subreddit, account).some((l) => {
     const age = now.getTime() - Date.parse(l.at);
     return age >= 0 && age <= WEEK_MS;
   });
 }
 
-/** That project's Reddit lines whose address is a post in that subreddit (case-insensitive), with a readable time. */
-function postsIn(ledgerLines: LineLike[], brand: string, subreddit: string): LineLike[] {
+/**
+ * The Reddit lines of that project, or of that account (case-insensitive; an empty account matches no other
+ * project), whose address is a post in that subreddit (case-insensitive), with a readable time.
+ */
+function postsIn(ledgerLines: LineLike[], brand: string, subreddit: string, account: string): LineLike[] {
   const sub = subredditName(subreddit)?.toLowerCase();
   if (!sub || !Array.isArray(ledgerLines)) return [];
+  const acct = account.trim().replace(/^u\//i, "").toLowerCase();
+  const sameAccount = (l: LineLike) => acct !== "" && (l.account ?? "").trim().replace(/^u\//i, "").toLowerCase() === acct;
   return ledgerLines.filter(
-    (l) => l && l.brand === brand && l.channel === "reddit" && redditPostOf(l.url)?.subreddit.toLowerCase() === sub && Number.isFinite(Date.parse(l.at))
+    (l) => l && (l.brand === brand || sameAccount(l)) && l.channel === "reddit" && redditPostOf(l.url)?.subreddit.toLowerCase() === sub && Number.isFinite(Date.parse(l.at))
   );
 }

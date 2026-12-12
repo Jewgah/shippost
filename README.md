@@ -443,8 +443,10 @@ no scraping, no keys. You post from your own browser, where you are signed in, a
 2. In the queue, each item shows its subreddit and title, and above the text the project's **note**
    for that subreddit (its self promotion rule, the last time the project posted there). Notes are per
    project, at most 500 characters, saved in `<the project's reddit folder>/.subreddits.json`. A
-   warning shows when the same project posted in that subreddit in the last 7 days (read from the
-   ledger, by the post's address).
+   warning shows when the same project, or another project posting from the same Reddit account
+   (the registry's Reddit username), posted in that subreddit in the last 7 days (read from the
+   ledger, by the post's address). Reddit judges the account, so two projects sharing one account
+   share the warning.
 3. On an approved item, **Open in Reddit** opens `https://www.reddit.com/r/<sub>/submit` in a new tab
    with `title` and `text` in the address. That prefill is ASSUMED: no Reddit page we could read
    documents it and it was not tested, so **Copy title**, **Copy text** and a **Plain submit page**
