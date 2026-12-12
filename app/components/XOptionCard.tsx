@@ -12,7 +12,8 @@ import { PillarTag, ScoreBadge, StarBadge } from "./badges";
 // X: "Open in X" hands the post to X's own compose window (text only). "Add to queue" puts the
 // option in the X queue (top bar), which renders its 16:9 images and posts the whole chain through
 // the X API on a click there. The other channels add the post to their queue (/api/queue), where it
-// is approved (Facebook then posts on a click there; the others wait). The counter follows lib/channelRules.ts.
+// is approved (Facebook and Instagram then post on a click there; TikTok and Reddit are posted by hand).
+// Reddit's card also takes the target subreddit and the title. The counter follows lib/channelRules.ts.
 
 function PostBox({ label, text, openInX, channel }: { label: string; text: string; openInX?: boolean; channel: Channel }) {
   const [copied, setCopied] = useState(false);
@@ -93,6 +94,11 @@ export default function XOptionCard({
   const [editing, setEditing] = useState(false);
   const [editPrompt, setEditPrompt] = useState("");
   const [editRunning, setEditRunning] = useState(false);
+  // Reddit: the target subreddit and the post's title, sent with Add to queue. One option can be
+  // queued once per subreddit, so the button stays usable after an add.
+  const [subreddit, setSubreddit] = useState("");
+  const [title, setTitle] = useState(option.topic);
+  const [queuedFor, setQueuedFor] = useState<string[]>([]);
 
   const thread = channel === "x" ? splitThread(option.repostCaption) : [];
 
@@ -133,9 +139,14 @@ export default function XOptionCard({
     const j =
       channel === "x"
         ? await call("/api/x-queue", { date, option: option.n, text: option.companyPost, thread, reply: option.firstComment })
-        : await call("/api/queue", { date, option: option.n, text: option.companyPost });
+        : channel === "reddit"
+          ? await call("/api/queue", { date, option: option.n, text: option.companyPost, title, subreddit })
+          : await call("/api/queue", { date, option: option.n, text: option.companyPost });
     if (!j) return;
-    setQueued(true);
+    if (channel === "reddit") {
+      setQueuedFor((l) => [...l, j.item?.subreddit ? `r/${j.item.subreddit}` : "no subreddit"]);
+      setSubreddit("");
+    } else setQueued(true);
     window.dispatchEvent(new Event("shippost:queue-changed"));
   };
 
@@ -212,6 +223,34 @@ export default function XOptionCard({
           <button type="button" className={btn} onClick={applyEdit} disabled={editRunning || !editPrompt.trim()}>
             {editRunning ? "Rewriting…" : "Rewrite"}
           </button>
+        </div>
+      )}
+
+      {channel === "reddit" && (
+        <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+          <label className="min-w-0 space-y-1">
+            <span className="block text-xs text-muted">Subreddit</span>
+            <input
+              value={subreddit}
+              onChange={(e) => setSubreddit(e.target.value)}
+              maxLength={24}
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder="r/acme_dev"
+              className="min-h-[44px] w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            />
+          </label>
+          <label className="min-w-0 space-y-1">
+            <span className="block text-xs text-muted">Title (at most {TEXT_RULES.reddit.titleMax} characters)</span>
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              maxLength={TEXT_RULES.reddit.titleMax}
+              placeholder={option.topic}
+              className="min-h-[44px] w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            />
+          </label>
+          {queuedFor.length > 0 && <p className="text-xs text-muted sm:col-span-2">Queued for {queuedFor.join(", ")}. Add it again for another subreddit.</p>}
         </div>
       )}
 

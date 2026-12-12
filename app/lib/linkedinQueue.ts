@@ -70,8 +70,10 @@ export interface QueueItem {
   attachVideo?: string;
   /** Set on every channel but LinkedIn (LinkedIn items have no `channel` field: they predate it). */
   channel?: Exclude<Channel, "linkedin">;
-  /** Reddit: the post's title (the option's topic). */
+  /** Reddit: the post's title (the author's, else the option's topic). */
   title?: string;
+  /** Reddit: the target subreddit, without "r/" (optional: set when queueing, or from the post's address). */
+  subreddit?: string;
   /** X: the replies after the post, in order. `text` is the post, `comment` the link reply. */
   thread?: string[];
   /** X: the ids posted so far, in chain order, so a retry continues the chain and never re-posts. */

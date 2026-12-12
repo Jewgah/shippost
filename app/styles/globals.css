@@ -211,7 +211,8 @@ button:disabled,
   }
   /* ponytail: the header's row, main and footer (all max-w-3xl, mx-auto) recenter in what is left
      of the viewport: the padding is added to the max width so the content keeps its 48rem */
-  html.queue-open :is(header > div, main, footer) {
+  /* The page's own footer only (body > footer): an option card's <footer> must keep its width. */
+  html.queue-open :is(header > div, main, body > footer) {
     padding-right: calc(var(--queue-w) + 32px);
     max-width: calc(48rem + var(--queue-w) + 32px);
   }

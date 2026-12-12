@@ -311,7 +311,8 @@ Every post that goes out adds ONE line to `<draftsDir>/ledger.jsonl` (all projec
   back, so it never counts). LinkedIn lines carry no cost.
 - **I posted this** (any tab, Reddit included) writes a hand line: no post id, no link, no cost.
 - **Mark as posted** on an approved TikTok item writes a hand line with the post's address and kind
-  `video` (see the TikTok tab below).
+  `video` (see the TikTok tab below). On an approved Reddit item it writes a line with the post's
+  reddit.com address, the post id read from it, and kind `text` unless the item has its own file (see Reddit below).
 - A failed post writes nothing, and a ledger that cannot be written never fails a post. The same post
   is never counted twice (same social and post id, or, for a hand mark, the same project, draft and option).
 - Opening **Activity** copies the posted items of the LinkedIn and X queues that the ledger lacks (so
@@ -332,8 +333,8 @@ The four newer tabs work like X: generate 5 drafts, edit them with AI, mark one 
 and add an option to that channel's own queue (`<draftsDir>/<channel>/.queue/`, or the project's
 `<draftsDir>/brands/<id>/<channel>/.queue/`). Queued posts are approved in the queue. Facebook and
 Instagram post them to the project's Page or Instagram account on a click once their keys are set (see
-"Facebook and Instagram posting" below); Reddit posts wait in the queue; TikTok is posted by hand. The Facebook, Instagram
-and Reddit tabs say whether the selected project has a keys file for it
+"Facebook and Instagram posting" below); Reddit and TikTok are posted by hand. The Facebook and Instagram
+tabs say whether the selected project has a keys file for it
 (`~/.shippost/keys/<id>/<channel>.json`), with a link to Settings.
 
 Each channel's text rules live in one table, `app/lib/channelRules.ts`, with the source of every value.
@@ -348,7 +349,28 @@ The queue refuses a post over the limit, and the generator is told the same rule
 
 An Instagram post with no image or video can be queued but not approved. Until in-app media arrives for
 Instagram, add a `_Video:_ /absolute/path/to/clip.mp4` line to the option in its draft file, then click
-Approve. The Reddit title is the option's topic for now.
+Approve.
+
+**Reddit is posted by hand, on purpose.** The app makes no call to Reddit at all: no API, no cookie,
+no scraping, no keys. You post from your own browser, where you are signed in, and paste the address back.
+
+1. On a Reddit option card, type the target **Subreddit** (`r/` optional, 3 to 21 letters, digits or
+   underscores; it can stay empty) and the **Title** (prefilled with the option's topic, at most 300
+   characters; left empty, the topic is used), then **Add to queue**. Add it again for each other subreddit.
+2. In the queue, each item shows its subreddit and title, and above the text the project's **note**
+   for that subreddit (its self promotion rule, the last time the project posted there). Notes are per
+   project, at most 500 characters, saved in `<the project's reddit folder>/.subreddits.json`. A
+   warning shows when the same project posted in that subreddit in the last 7 days (read from the
+   ledger, by the post's address).
+3. On an approved item, **Open in Reddit** opens `https://www.reddit.com/r/<sub>/submit` in a new tab
+   with `title` and `text` in the address. That prefill is ASSUMED: no Reddit page we could read
+   documents it and it was not tested, so **Copy title**, **Copy text** and a **Plain submit page**
+   link are always there. A text too long for an address is left out of the prefill (Copy text instead).
+4. Once posted, paste the post's address (`https://www.reddit.com/r/<sub>/comments/<id>/...`, also
+   `old.` or `new.`) and click **Mark as posted**. Any other address is refused (a share link, a
+   subreddit page, another subreddit than the item's). The item becomes posted, shows under **Sent**
+   with its link, and the ledger gets one line (the project, the Reddit username from the registry,
+   the address, the draft and option). Marking it again adds nothing.
 
 **TikTok is posted by hand, on purpose.** TikTok's Content Posting API is not used yet, so the app
 makes no call to TikTok at all: no API, no keys, no upload. Every project gets a TikTok line in

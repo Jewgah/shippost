@@ -101,7 +101,7 @@ export function rulesPrompt(channel: Channel): string {
   const parts = [`${LABEL[channel]} post: at most ${r.maxLength} characters`];
   if (r.maxHashtags !== null) parts.push(`at most ${r.maxHashtags} hashtags`);
   if (r.links === "not-clickable") parts.push("links in the text are not clickable, so never rely on one (say 'link in bio' instead)");
-  if (r.titleMax !== undefined) parts.push(`the option's topic is used as the post title (at most ${r.titleMax} characters), no hashtags`);
+  if (r.titleMax !== undefined) parts.push(`the option's topic is the default post title (at most ${r.titleMax} characters), no hashtags`);
   if (r.mediaRequired) parts.push(r.videoOnly ? "the post goes out with a video, so write it as a caption for one" : "the post goes out with an image or a video, so write it as a caption for one");
   return parts.join("; ") + ".";
 }

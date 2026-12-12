@@ -13,6 +13,8 @@
 //    rolled back, the same rule as GET /api/linkedin);
 //  - POST /api/pick ("I posted this", any channel): a hand line, no post id, cost null;
 //  - POST /api/queue {channel: "tiktok", action: "posted", url}: a hand line with the address, kind video;
+//  - POST /api/queue {channel: "reddit", action: "posted", url}: a hand line with the post's reddit.com
+//    address (/r/<sub>/comments/<id>/, its <id> as post id), kind "text" unless the item has a file;
 //  - the backfill (backfillLines), from the posted LinkedIn and X queue items, on /activity.
 // A line never makes a post fail: appendLedger never throws.
 import fs from "node:fs";

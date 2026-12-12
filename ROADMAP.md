@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(reddit): drafts per subreddit, sent by hand in one click, counted in the ledger (2026-12-11)
+
+**Problem:** a Reddit draft had no target subreddit, its title was always the option's topic, nothing helped send it, and a Reddit post only reached the ledger as an "I posted this" mark with no address.
+
+**Solution:** the Reddit option card takes a **Subreddit** (optional, `r/` stripped, 3 to 21 letters, digits or underscores) and a **Title** (an empty one falls back to the topic), stored on the queue item; one option can be queued once per subreddit. In the queue, an approved Reddit item gets **Open in Reddit** (the subreddit's submit page, title and text in the address, opened in the author's own browser), **Copy title**, **Copy text**, a **Plain submit page** link, and **Mark as posted**, which takes only an https `reddit.com` (www., old., new.) `/r/<sub>/comments/<id>/` address in the item's own subreddit and writes one ledger line through `appendLedger` (post id = `<id>`). Each subreddit has a per-project note (`POST /api/queue {channel: "reddit", action: "note"}`, kept in the project's reddit folder as `.subreddits.json`) shown above the draft, and the board warns when the same project posted there in the last 7 days. `GET /api/queue?channel=reddit` returns the notes and last posts as `subreddits`. Posted Reddit items show under **Sent**. The pure helpers live in `app/lib/reddit.ts`. No Reddit API call, no cookie, no scraping: shippost sends nothing to Reddit.
+
+**Not built:** posting through Reddit's API (its current terms could not be read on 2026-12-10). The prefilled submit address is ASSUMED (never tested against reddit.com). A queued item's subreddit or title cannot be edited: remove it and add it again. The 7-day warning is per project, not per shared Reddit account.
+
 ## feat(instagram): approved posts publish to the project's Instagram account (2026-12-11)
 
 **Problem:** the Instagram queue could approve a post but never send it: the trigger answered 409 "not built yet".

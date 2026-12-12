@@ -10,7 +10,8 @@ import { channelDir } from "@/lib/channel";
 import { CHANNEL_LABEL, isQueueChannel, type QueueOnlyChannel } from "@/lib/channelMeta";
 import { TEXT_RULES, mediaProblem, textProblem, titleProblem } from "@/lib/channelRules";
 import { loadConfig } from "@/lib/config";
-import { accountName, appendLedger } from "@/lib/ledger";
+import { accountName, appendLedger, kindOf, readLedger } from "@/lib/ledger";
+import { NOTE_MAX, lastRedditPostAt, postedRecently, redditPostOf, subredditName } from "@/lib/reddit";
 import { recordPick } from "@/lib/voice";
 import { ATTACHED, VIDEO, attachVideoError, imagesFor, isQueueId, itemPath, listQueue, queueDir, readItem, writeItem, type QueueItem } from "@/lib/linkedinQueue";
 import { spawnDetached } from "@/lib/spawnDetached";
@@ -28,12 +29,15 @@ export const dynamic = "force-dynamic";
 //    (app/scripts/fb-post.mjs, app/scripts/ig-post.mjs) for an approved, queued item of a project that
 //    has its OWN keys file for that channel (lib/brands.ts keysFileFor); the poster posts to that
 //    project's Page or Instagram account with that project's token. On Reddit and TikTok it is
-//    refused: nothing is posted on those by the app;
+//    refused: those are posted by hand, never by the app;
 //  - POST {channel: "facebook" | "instagram", action: "requeue", id} puts a failed item back in the
 //    queue, for a retry the author decided on after checking the Page or the account;
-//  - POST {channel: "tiktok", action: "posted", id, url} records an approved TikTok item the author
-//    posted by hand (Post by hand on the board): the item becomes "posted" and the ledger gets ONE
-//    line (lib/ledger.ts appendLedger). Nothing is uploaded: no request leaves the server;
+//  - POST {channel: "tiktok" | "reddit", action: "posted", id, url} records an approved item the author
+//    posted by hand (Post by hand / Open in Reddit on the board): the item becomes "posted" and the
+//    ledger gets ONE line (lib/ledger.ts appendLedger). Nothing is uploaded: no request leaves the server;
+//  - Reddit: the add body takes an optional `subreddit` and `title`; POST {channel: "reddit", action:
+//    "note", subreddit, note} saves the project's note for a subreddit, and GET ?channel=reddit also
+//    returns `subreddits` (note, last post, posted in the last 7 days) from the notes and the ledger;
 //  - every POST is refused (409) for a project with `managedBy` set: tracked here, never posted from here;
 //  - every POST but an un-approve is refused (409) on a social the project marked not planned (lib/guard.ts refuseNotPlanned);
 //  - DELETE ?channel=c&id= removes a queued or failed item.
@@ -122,6 +126,7 @@ export async function GET(req: Request) {
   return NextResponse.json({
     items: items.map((i) => ({ ...i, media: hasMedia(i, c, brand) })),
     hasKeys: hasKeys(req, c),
+    ...(c === "reddit" ? { subreddits: subredditsView(req, items, brand) } : {}),
   });
 }
 
@@ -150,6 +155,7 @@ export async function POST(req: Request) {
   if (b.action === "trigger") return trigger(req, b, c, brand);
   if (b.action === "posted") return posted(req, b, c, brand);
   if (b.action === "requeue") return requeue(b, c, brand);
+  if (b.action === "note") return saveNote(b, c, brand);
   if (b.action !== undefined) return bad("unknown action");
   return add(b, c, brand);
 }
@@ -168,9 +174,17 @@ function add(b: Record<string, unknown>, c: QueueOnlyChannel, brand?: string) {
   if (opt === undefined) return bad(`that ${CHANNEL_LABEL[c]} draft does not exist`, 404);
   if (!opt) return bad(`that option is not in the ${CHANNEL_LABEL[c]} draft`, 404);
 
-  const title = c === "reddit" ? opt.topic.trim() : undefined;
+  // Reddit: the author's title (an empty one falls back to the option's topic) and an optional subreddit.
+  const ownTitle = typeof b.title === "string" ? b.title.trim() : "";
+  const title = c === "reddit" ? ownTitle || opt.topic.trim() : undefined;
   const badTitle = title === undefined ? null : titleProblem(c, title);
   if (badTitle) return bad(badTitle);
+  let subreddit: string | undefined;
+  if (c === "reddit" && b.subreddit !== undefined && b.subreddit !== null && !(typeof b.subreddit === "string" && !b.subreddit.trim())) {
+    const name = subredditName(b.subreddit);
+    if (!name) return bad("the subreddit is 3 to 21 letters, digits or underscores (r/ is optional)");
+    subreddit = name;
+  }
 
   const item: QueueItem = {
     id: `${date}-o${option}-${crypto.randomBytes(3).toString("hex")}`,
@@ -183,6 +197,7 @@ function add(b: Record<string, unknown>, c: QueueOnlyChannel, brand?: string) {
     text,
     repost: "",
     ...(title ? { title } : {}),
+    ...(subreddit ? { subreddit } : {}),
     // The author's own video (`_Video:_`), the same source LinkedIn uses. Read at approval, never copied.
     ...(opt.video && attachVideoError(opt.video) === null ? { attachVideo: opt.video } : {}),
     status: "queued",
@@ -252,23 +267,38 @@ const posterOf = (c: PostedChannel) => path.join(loadConfig().resolved.repoRoot,
 const URL_MAX = 2000;
 
 /**
- * TikTok, posted by hand: the author uploaded the video on TikTok's own page and pastes the post's
- * address here. Only an approved, still queued item; marking it again adds nothing (409). The
- * ledger line has no cost, the post's address, kind "video", and as post id the video id read from
- * the address (`/video/<digits>`, "" when there is none): with an id it replaces an earlier
- * "I posted this" mark of the same option (lib/ledger.ts collapse) instead of being dropped as its
- * duplicate. The ledger is written FIRST: when it cannot be, the item stays approved for a retry.
- * The pick is recorded too, as "I posted this" does, so the tab's cadence and posted badge follow.
+ * TikTok and Reddit, posted by hand: the author posted on the platform's own page and pastes the
+ * post's address here. Only an approved, still queued item; marking it again adds nothing (409).
+ *  - TikTok: any http(s) address; kind "video"; post id = the video id (`/video/<digits>`, "" when none).
+ *  - Reddit: an https post address on reddit.com (www., old., new.) shaped /r/<sub>/comments/<id>/,
+ *    in the item's own subreddit (an item queued with none takes the address's); post id = <id>;
+ *    kind from the item's own file, "text" when it has none.
+ * With a post id, the line replaces an earlier "I posted this" mark of the same option (lib/ledger.ts
+ * collapse) instead of being dropped as its duplicate. The ledger is written FIRST: when it cannot
+ * be, the item stays approved for a retry. The pick is recorded too, as "I posted this" does, so the
+ * tab's cadence and posted badge follow. No request leaves the server.
  */
 function posted(req: Request, b: Record<string, unknown>, c: QueueOnlyChannel, brand?: string) {
-  if (c !== "tiktok") return bad(`marking a post as posted by hand is for TikTok only, not ${CHANNEL_LABEL[c]}`);
+  if (c !== "tiktok" && c !== "reddit") return bad(`marking a post as posted by hand is for TikTok and Reddit only, not ${CHANNEL_LABEL[c]}`);
   if (!isQueueId(b.id)) return bad("invalid id");
   const url = typeof b.url === "string" ? b.url.trim() : "";
-  if (!url || url.length > URL_MAX || !httpUrl(url)) return bad("paste the address of the TikTok post (http or https)");
+  let postId = "";
+  let subreddit: string | undefined;
+  if (c === "tiktok") {
+    if (!url || url.length > URL_MAX || !httpUrl(url)) return bad("paste the address of the TikTok post (http or https)");
+    postId = /\/video\/(\d{1,30})(?:[/?#]|$)/.exec(url)?.[1] ?? "";
+  } else {
+    const post = url.length > URL_MAX ? null : redditPostOf(url);
+    if (!post) return bad("paste the Reddit post's address from the browser bar: https://www.reddit.com/r/<subreddit>/comments/<id>/...");
+    postId = post.id;
+    subreddit = post.subreddit;
+  }
   const item = readItem(b.id, c, brand);
   if (!item) return bad("no such queue item", 404);
   if (item.status === "posted") return bad("this post is already marked as posted", 409);
   if (item.status !== "queued" || !item.approved) return bad("approve this post before marking it as posted", 409);
+  if (c === "reddit" && item.subreddit && item.subreddit.toLowerCase() !== subreddit!.toLowerCase())
+    return bad(`that post is in r/${subreddit}, but this draft targets r/${item.subreddit}`);
   const at = new Date().toISOString();
   const project = brandFromRequest(req);
   const ledger = appendLedger(loadConfig().resolved.draftsDir, {
@@ -276,24 +306,96 @@ function posted(req: Request, b: Record<string, unknown>, c: QueueOnlyChannel, b
     brand: project,
     channel: c,
     account: accountName(getBrand(project)?.accounts[c]),
-    postId: /\/video\/(\d{1,30})(?:[/?#]|$)/.exec(url)?.[1] ?? "",
+    postId,
     url,
     draft: item.draft,
     option: item.option,
-    kind: "video",
+    kind: c === "tiktok" ? "video" : kindOf(typeof item.asset === "string" ? item.asset : item.attachVideo),
     cost: null,
   });
   if (ledger === "error") return bad("the post could not be recorded in the ledger (see the server log): nothing changed, try again", 500);
-  const next: QueueItem = { ...item, channel: c, status: "posted", postedAt: at, url };
+  const next: QueueItem = { ...item, channel: c, status: "posted", postedAt: at, url, ...(c === "reddit" && !item.subreddit ? { subreddit } : {}) };
   writeItem(next, brand);
   // The post is out and recorded: a picks log that cannot be written is reported, never a failed mark.
   try {
     recordPick({ date: item.draft, option: item.option, pillar: item.pillar ?? "", topic: item.topic, companyPost: item.text, channel: c, brand });
   } catch (e) {
-    console.error(`queue: TikTok post ${item.id} marked posted, but its pick could not be recorded (${(e as Error)?.message ?? e})`);
+    console.error(`queue: ${CHANNEL_LABEL[c]} post ${item.id} marked posted, but its pick could not be recorded (${(e as Error)?.message ?? e})`);
   }
-  // "duplicate": this option was already in the ledger (an earlier hand mark with no video id in the address).
+  // "duplicate": this option was already in the ledger (an earlier hand mark with no post id in the address).
   return NextResponse.json({ ok: true, item: next, ledger });
+}
+
+// --- Reddit: a note per subreddit, and when the project last posted there ---
+
+/** The project's notes, `<project's reddit folder>/.subreddits.json`: { "<lowercase name>": "note" }. */
+const notesPath = (brand?: string) => path.join(channelDir("reddit", brand), ".subreddits.json");
+
+function readNotes(brand?: string): Record<string, string> {
+  const out: Record<string, string> = Object.create(null);
+  try {
+    const raw = JSON.parse(fs.readFileSync(notesPath(brand), "utf8"));
+    if (raw && typeof raw === "object" && !Array.isArray(raw))
+      for (const [k, v] of Object.entries(raw)) {
+        const name = subredditName(k);
+        if (name && typeof v === "string" && v) out[name.toLowerCase()] = v;
+      }
+  } catch {
+    /* no notes yet, or a file edited by hand into something unreadable: no notes */
+  }
+  return out;
+}
+
+/** POST {channel: "reddit", action: "note", subreddit, note}: saves (an empty note clears) the project's note. */
+function saveNote(b: Record<string, unknown>, c: QueueOnlyChannel, brand?: string) {
+  if (c !== "reddit") return bad(`subreddit notes are for Reddit only, not ${CHANNEL_LABEL[c]}`);
+  const name = subredditName(b.subreddit);
+  if (!name) return bad("the subreddit is 3 to 21 letters, digits or underscores (r/ is optional)");
+  if (b.note !== undefined && typeof b.note !== "string") return bad("the note is text");
+  const note = typeof b.note === "string" ? b.note.trim() : "";
+  if ([...note].length > NOTE_MAX) return bad(`the note is over ${NOTE_MAX} characters: keep the rule and the last post short`);
+  const notes = readNotes(brand);
+  const key = name.toLowerCase();
+  if (note) notes[key] = note;
+  else delete notes[key];
+  const file = notesPath(brand);
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify(notes, null, 2) + "\n");
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    console.error(`queue: the note for r/${key} could not be saved (${(e as Error)?.message ?? e})`);
+    return bad("the note could not be saved (see the server log): nothing changed, try again", 500);
+  }
+  return NextResponse.json({ ok: true, subreddit: key, note });
+}
+
+/**
+ * GET ?channel=reddit's `subreddits`: one entry per subreddit with a note or targeted by one of the
+ * project's items, keyed by its lowercase name. The last post and the 7-day flag come from that
+ * project's own Reddit lines in the ledger (by the address's subreddit).
+ */
+function subredditsView(req: Request, items: QueueItem[], brand?: string) {
+  const notes = readNotes(brand);
+  const keys = new Set(Object.keys(notes));
+  for (const i of items) {
+    const name = subredditName(i.subreddit);
+    if (name) keys.add(name.toLowerCase());
+  }
+  const lines = keys.size ? readLedger(loadConfig().resolved.draftsDir) : [];
+  const project = brandFromRequest(req);
+  const now = new Date();
+  const out: Record<string, { note: string; lastPostedAt: string | null; recent: boolean }> = Object.create(null);
+  for (const k of [...keys].sort()) {
+    out[k] = {
+      note: Object.hasOwn(notes, k) ? notes[k] : "",
+      lastPostedAt: lastRedditPostAt(lines, project, k),
+      recent: postedRecently(lines, project, k, now),
+    };
+  }
+  return out;
 }
 
 export async function DELETE(req: Request) {
