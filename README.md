@@ -259,7 +259,7 @@ registry the app has one project, built from `config.json` `brand`, and works ex
   **plan it** button, leaves it out of "n of m plugged", of the page total and of the next step, and
   All accounts says "not planned". A social that already has an account or a keys file cannot be
   marked, and every queue refuses to add, approve or post on a not-planned social, saying why.
-- Ad campaigns are typed by hand until they are read from Meta: the card's small form, or
+- Ad campaigns can also be typed by hand (the boosts read from Meta show on Activity, see Ads): the card's small form, or
   `PATCH /api/brands {id, campaign: {name, status, budget, currency, endsOn?, url?}}`. `status` is
   `draft`, `paused`, `running` or `ended`; `budget` a positive number; `endsOn` a `YYYY-MM-DD` day; `url`
   http(s) only. The same name (any case) updates that campaign in place; picking a campaign in the
@@ -321,10 +321,93 @@ Every post that goes out adds ONE line to `<draftsDir>/ledger.jsonl` (all projec
 **Activity** (`/activity`, the pulse icon in the top bar) shows, for the selected project or for all
 projects: one row per account (posts in the last 7 and 30 days, the last post and its link), the posts
 newest first (filter by social), and a **Spend** block per project: posting costs this month and in
-total, per currency (never added across currencies), ad spend ("no ad account connected" until the ad
-account link exists) and the project's ad ceiling. It reads posts from the ledger only and calls no
-network. Its limit: only posts sent through shippost, or marked as posted by hand, are counted. A post
+total, per currency (never added across currencies), ad spend (see Ads below; "no ad account
+connected" when the project has none), the project's ad ceiling and what is left under it, the last
+sync and the boosted posts. It reads posts from the ledger and ad spend from the last sync only, and
+calls no network. Its limit: only posts sent through shippost, or marked as posted by hand, are counted. A post
 written directly in the social app does not appear, and neither does a hand mark made before the ledger existed.
+
+## Ads: boost a post, pause it, never pass the ceiling (optional)
+
+One Meta ad account per project, read and written by ONE script, `app/scripts/ads.mjs` (the money
+rules live in `app/lib/ads.ts`). Nothing runs on a timer: every action is a click or a command.
+
+**Set it up** (in `~/.shippost/brands.json`, on the project; amounts in the currency's normal units):
+
+```json
+"ads": {
+  "metaAdAccountId": "act_0000000001",
+  "knownSpendCap": 200,
+  "ceiling": { "amount": 150, "currency": "ILS" },
+  "maxCpc": 2
+}
+```
+
+- `metaAdAccountId`: with or without `act_`.
+- `knownSpendCap`: the **account spending limit** exactly as you read it in Meta's billing page (you
+  set it there by hand; shippost never changes it). It is how shippost works out Meta's money unit.
+- `ceiling`: the most this project may ever spend on ads, in the ad account's currency. No ceiling, no
+  Boost.
+- `maxCpc` (optional): your cost-per-click limit, for the advice line.
+- The token: `~/.shippost/keys/<id>/meta-ads.json` `{"accessToken": "..."}`, `chmod 600`, that
+  project's own file. It is never printed, logged or written anywhere else. It needs `ads_read` and
+  `ads_management` (standard access is enough when the app manages only your own ad account).
+
+**Commands** (`--brand <id>` for a project other than the main one; the Settings **Ads** card and
+the Activity page run the same script for the project picked in the top bar):
+
+- `node app/scripts/ads.mjs --check`: reads the account once and prints its currency, the amount
+  spent, the account spending limit and Meta's minimum daily budget. Meta's pages disagree on whether
+  amounts come in minor units (cents, agorot) or normal units, so shippost compares the `spend_cap` Meta
+  returns with `knownSpendCap`: 20000 against 200 means minor units, 200.00 against 200 normal units.
+  Anything else, or no `knownSpendCap`, is refused. **Until a check has passed for the project's
+  account, every other command stops before sending anything.**
+- `--sync`: reads the spend per day and per campaign (`GET /act_<id>/insights`, `level=campaign`,
+  `time_increment=1`) and each ad's `effective_status`, into `<draftsDir>/brands/<id>/ads.json`. It
+  writes nothing to Meta (the campaigns are also read, for the name of a boost with no spend yet). Meta refreshes insights every 15 minutes and limits a development app, so
+  sync when you want fresh numbers. **The project's ad spend is only its own campaigns, the ones named
+  `sp:<id>:<postId>`**: other campaigns on the same account, and the account's total spent, are not counted.
+- `--boost --post <postId> --daily <n> --days <n> --countries IL,FR --age-min 18 --age-max 65`: boosts
+  a Facebook or Instagram post of this project that is in the ledger (Activity, **Boost** on its row,
+  shows the most it can cost and what stays under the ceiling first). Refused, with nothing sent, when:
+  the project has no ceiling; daily x days, plus the project's spend at the last sync, plus what its
+  running boosts can still spend, passes the ceiling; the ceiling's currency is not the account's; the post is not a Facebook or Instagram post of this project; a
+  Facebook id is not a Page post id (`<page id>_<post id>`: a Reel cannot be boosted from here). Ages
+  start at 18 (Meta shows no ads to youth in the EU, EEA and Switzerland). A daily budget under Meta's
+  minimum (shown by `--check`) is only noted: Meta itself refuses it. Otherwise it creates the
+  campaign (`OUTCOME_ENGAGEMENT`, `special_ad_categories` empty), the ad set (the daily budget, the
+  targeting, an end time `days` from now) and the ad from the existing post (Facebook
+  `object_story_id`, Instagram `source_instagram_media_id` with the account's Instagram id), **all
+  PAUSED** and all named `sp:<id>:<postId>`. Meta reviews a new ad before it runs.
+- `--start --post <postId>` (**Start**): checks the ceiling again (the money moves now), then sets that
+  boost's campaign, ad sets and ads ACTIVE, sending a status and nothing else. A campaign named for
+  the post that shippost did not create is started only when every ad set has an end time ahead and a
+  budget that fits under the ceiling.
+- `--pause --post <postId>` (**Pause**): sets the campaign PAUSED (Meta pauses its ad sets and ads).
+
+**Activity** shows, per project, the ad spend and what is left, the date of the last sync and a
+**Sync** button, and per boosted post its spend, impressions, clicks, cost per click and review state
+(in review, active, rejected, paused), with **Start** or **Pause**. A running boost gets a
+**Recommendation** line from fixed thresholds on its own numbers: no advice until it has spent 3 times
+`maxCpc`; then "pause it" when it has no click or its cost per click is over `maxCpc`, else "keep it
+running". The advice never suggests a bigger budget, and shippost never raises one.
+
+**What shippost never does:** write to the ad account itself, change its spending limit (Meta allows
+10 changes a day; shippost makes none), add or touch a payment method, or turn on any automatic top-up.
+Every write goes through one gate (`assertSafeWrite`) that refuses anything else, and every update is a
+status. The account spending limit you set in Meta stays the hard backstop for every project on that
+account.
+
+**Not confirmed** (no real ad account, app or campaign was used; everything above is tested against a
+fake Meta): the unit of insights `spend` (read as normal units, per Meta's insights reference example
+"100.50"); that `OUTCOME_ENGAGEMENT` with `POST_ENGAGEMENT`, `IMPRESSIONS` and
+`LOWEST_COST_WITHOUT_CAP` is a valid combination and needs no `destination_type`; that
+`is_adset_budget_sharing_enabled: false` is accepted; the `end_time` format (ISO is sent); whether the
+app must be in Live mode; which token can boost a Page post (one ads token is used for everything);
+that `min_daily_budget` is the right minimum. **A daily budget is not a hard total:** Meta's budgets page
+says a day may spend more than the daily budget (up to 25% there; other sources say more), so a boost
+can go somewhat over daily x days before its end time. A lifetime budget would be a hard cap, and is a
+possible follow-up. X and Reddit ads are not covered.
 
 ## Facebook, Instagram, Reddit and TikTok tabs
 

@@ -19,7 +19,7 @@ export default function ProjectsPage() {
       isDefault: b.id === def,
       ...(b.managedBy ? { managedBy: b.managedBy } : {}),
       accounts: accountsView(b),
-      ...(b.ads ? { ads: { ceiling: b.ads.ceiling } } : {}),
+      ...(b.ads ? { ads: b.ads.ceiling ? { ceiling: b.ads.ceiling } : {} } : {}),
       ...(b.campaigns ? { campaigns: b.campaigns } : {}),
     }))
   );

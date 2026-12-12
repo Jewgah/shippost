@@ -96,7 +96,7 @@ export interface Brand {
   accounts: Partial<Record<AccountChannel, AccountEntry>>;
   /** Who runs this project's socials when it is not the author (e.g. "a partner"): tracked here, never posted from here. */
   managedBy?: string;
-  ads?: { metaAdAccountId: string; ceiling: { amount: number; currency: string } };
+  ads?: { metaAdAccountId: string; ceiling?: { amount: number; currency: string }; knownSpendCap?: number; maxCpc?: number };
   campaigns?: Campaign[];
   /** Socials this project will never have (e.g. no LinkedIn for a consumer app): not a gap, never queued. Absent when none. */
   notPlanned?: AccountChannel[];
@@ -132,12 +132,26 @@ function parseAccounts(raw: unknown): Brand["accounts"] {
   return out;
 }
 
+const positive = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
+
+/**
+ * The project's Meta ad account (SP-ADS, app/scripts/ads.mjs). Kept as soon as `metaAdAccountId` is a
+ * string: a project with no `ceiling` still parses (and Boost stays refused). `knownSpendCap` is the
+ * account spending limit as the author reads it in Meta, in normal units (200 for 200.00): `--check`
+ * works out Meta's money unit from it. `maxCpc` is the cost per click the advice line pauses above.
+ */
 function parseAds(raw: unknown): Brand["ads"] | undefined {
   if (!raw || typeof raw !== "object") return undefined;
-  const { metaAdAccountId, ceiling } = raw as Record<string, unknown>;
+  const { metaAdAccountId, ceiling, knownSpendCap, maxCpc } = raw as Record<string, unknown>;
+  if (typeof metaAdAccountId !== "string" || !metaAdAccountId.trim()) return undefined;
+  const ads: NonNullable<Brand["ads"]> = { metaAdAccountId: metaAdAccountId.trim() };
   const c = ceiling as Record<string, unknown> | undefined;
-  if (typeof metaAdAccountId !== "string" || !c || typeof c.amount !== "number" || typeof c.currency !== "string") return undefined;
-  return { metaAdAccountId, ceiling: { amount: c.amount, currency: c.currency } };
+  if (c && typeof c === "object" && positive(c.amount) && typeof c.currency === "string" && c.currency.trim()) {
+    ads.ceiling = { amount: c.amount, currency: c.currency.trim().toUpperCase() };
+  }
+  if (positive(knownSpendCap)) ads.knownSpendCap = knownSpendCap;
+  if (positive(maxCpc)) ads.maxCpc = maxCpc;
+  return ads;
 }
 
 /** PURE. A real calendar day written YYYY-MM-DD. */

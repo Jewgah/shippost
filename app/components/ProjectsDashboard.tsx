@@ -93,7 +93,7 @@ function Ads({ card }: { card: DashCard }) {
     <div className="mt-3 border-t border-border pt-3 text-xs">
       <p className="text-sm">
         <span className="font-medium text-fg">Ads</span>{" "}
-        <span className="text-muted">{ads ? `ceiling ${formatAmount(ads.ceiling.amount)} ${ads.ceiling.currency}` : "no ad account"}</span>
+        <span className="text-muted">{ads?.ceiling ? `ceiling ${formatAmount(ads.ceiling.amount)} ${ads.ceiling.currency}` : ads ? "ad account, no ceiling (Boost is off)" : "no ad account"}</span>
       </p>
       {campaigns.length > 0 && (
         <ul className="mt-1 space-y-1" aria-label="Campaigns">
@@ -122,7 +122,7 @@ function Ads({ card }: { card: DashCard }) {
           })}
         </ul>
       )}
-      {!card.project.managedBy && <CampaignForm projectId={card.project.id} currency={ads?.ceiling.currency ?? campaigns[0]?.currency ?? "EUR"} campaigns={campaigns} />}
+      {!card.project.managedBy && <CampaignForm projectId={card.project.id} currency={ads?.ceiling?.currency ?? campaigns[0]?.currency ?? "EUR"} campaigns={campaigns} />}
     </div>
   );
 }

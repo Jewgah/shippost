@@ -6,13 +6,16 @@ import { listQueue } from "@/lib/linkedinQueue";
 import { appendLedger, backfillLines, readLedger, X_PRICE, type LedgerLine } from "@/lib/ledger";
 import { accountRows, formatMoney, newestFirst, spendOf } from "@/lib/activity";
 import { CHANNELS, CHANNEL_LABEL, isChannel } from "@/lib/channelMeta";
+import { adAccountNode, committedOf, costPerClick, passedCheck, projectCampaigns, projectSpend, readAdsFile, recommend, reviewState, round2, type AdsFile } from "@/lib/ads";
+import { AdsButton, BoostForm } from "@/components/AdsControls";
 
 export const dynamic = "force-dynamic";
 
 // "Activity": per project and per account, every post sent and what it cost. Reads posts from the
 // ledger only (lib/ledger.ts), never from a social network: no network call while it renders.
 // The only write: the backfill, which copies posted LinkedIn and X queue items the ledger does not
-// hold yet (idempotent, so rendering again adds nothing).
+// hold yet (idempotent, so rendering again adds nothing). Ad spend comes from the project's ads.json,
+// written by app/scripts/ads.mjs --sync (the Sync button): never read from Meta while it renders.
 
 const label = (c: string) => (isChannel(c) ? CHANNEL_LABEL[c] : c);
 const day = (at: string) => at.slice(0, 10);
@@ -53,6 +56,12 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
     const s = q.toString();
     return s ? `/activity?${s}` : "/activity";
   };
+  const adsOf = new Map(shown.map((b) => [b.id, readAdsFile(draftsDir, b.id)]));
+  const cur = brands.find((b) => b.id === current);
+  const curAds = readAdsFile(draftsDir, current);
+  const curAccount = adAccountNode(cur?.ads?.metaAdAccountId);
+  const minDaily = curAccount ? passedCheck(current, curAccount)?.minDailyBudget : undefined;
+  const boostCtx = cur?.ads && !cur.managedBy ? { ceiling: cur.ads.ceiling, spent: projectSpend(curAds, current), held: committedOf(curAds, now), minDaily } : null;
   const chip = (on: boolean) =>
     `inline-flex min-h-[44px] items-center rounded-lg border px-3 text-sm transition ${on ? "border-accent text-accent" : "border-border text-muted hover:text-accent"}`;
 
@@ -118,7 +127,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
         <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Spend</h2>
         <div className="mt-2 grid gap-3 sm:grid-cols-2">
           {shown.map((b) => (
-            <SpendBlock key={b.id} brand={b} lines={ledger.filter((l) => l.brand === b.id)} now={now} />
+            <SpendBlock key={b.id} brand={b} lines={ledger.filter((l) => l.brand === b.id)} now={now} ads={adsOf.get(b.id) ?? null} actionable={b.id === current && !b.managedBy} />
           ))}
         </div>
       </section>
@@ -142,7 +151,12 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
         ) : (
           <ul className="mt-2 divide-y divide-border">
             {posts.map((p, i) => (
-              <PostRow key={`${p.channel}-${p.postId || `${p.draft}-${p.option}`}-${i}`} post={p} project={all ? nameOf(p.brand) : null} />
+              <PostRow
+                key={`${p.channel}-${p.postId || `${p.draft}-${p.option}`}-${i}`}
+                post={p}
+                project={all ? nameOf(p.brand) : null}
+                boost={boostCtx && p.brand === current && p.postId && (p.channel === "facebook" || p.channel === "instagram") ? boostCtx : null}
+              />
             ))}
           </ul>
         )}
@@ -151,7 +165,9 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   );
 }
 
-function PostRow({ post, project }: { post: LedgerLine; project: string | null }) {
+type BoostCtx = { ceiling?: { amount: number; currency: string }; spent: number; held: number; minDaily?: number };
+
+function PostRow({ post, project, boost }: { post: LedgerLine; project: string | null; boost: BoostCtx | null }) {
   return (
     <li data-post={post.postId} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3">
       <div className="min-w-0 text-sm text-fg">
@@ -173,14 +189,22 @@ function PostRow({ post, project }: { post: LedgerLine; project: string | null }
             Open
           </a>
         )}
+        {boost && <BoostForm postId={post.postId} ceiling={boost.ceiling} spent={boost.spent} held={boost.held} minDaily={boost.minDaily} />}
       </div>
     </li>
   );
 }
 
-function SpendBlock({ brand, lines, now }: { brand: Brand; lines: LedgerLine[]; now: Date }) {
+/** `actionable`: the buttons act on the project picked in the top bar (POST /api/ads reads the cookie), so only its block has them. */
+function SpendBlock({ brand, lines, now, ads, actionable }: { brand: Brand; lines: LedgerLine[]; now: Date; ads: AdsFile | null; actionable: boolean }) {
   const s = spendOf(lines, now);
   const ceiling = brand.ads?.ceiling;
+  const synced = Boolean(ads?.syncedAt);
+  const currency = ads?.currency || ceiling?.currency || "";
+  const adSpend = projectSpend(ads, brand.id);
+  const held = committedOf(ads, now);
+  const left = ceiling ? round2(ceiling.amount - adSpend - held) : null;
+  const boosts = boostsOf(ads, brand.id);
   return (
     <div data-spend={brand.id} className="rounded-xl border border-border p-4">
       <div className="text-sm font-medium text-fg">{brand.name}</div>
@@ -195,23 +219,111 @@ function SpendBlock({ brand, lines, now }: { brand: Brand; lines: LedgerLine[]; 
         </div>
         <div className="flex flex-wrap justify-between gap-x-3">
           <dt className="text-muted">Ad spend</dt>
-          <dd className="text-fg">{brand.ads ? "ad account set, its spend is not read yet" : "no ad account connected"}</dd>
+          <dd data-ad-spend="" className="text-fg">
+            {!brand.ads ? "no ad account connected" : synced ? <span className="font-mono">{formatMoney({ [currency]: adSpend })}</span> : "ad account set, not synced yet"}
+          </dd>
         </div>
         {ceiling && (
           <div className="flex flex-wrap justify-between gap-x-3">
             <dt className="text-muted">Ad ceiling</dt>
             <dd className="font-mono text-fg">
               {formatMoney({ [ceiling.currency]: ceiling.amount })}
-              <span className="ml-2 font-sans text-muted">left: unknown until the ad spend is read</span>
+              <span data-ad-left="" className="ml-2 font-sans text-muted">
+                {synced ? `left: ${formatMoney({ [ceiling.currency]: left ?? 0 })}${held ? ` (${formatMoney({ [ceiling.currency]: held })} held by running boosts)` : ""}` : "left: unknown until the first sync"}
+              </span>
             </dd>
           </div>
         )}
+        {brand.ads && !ceiling && (
+          <div className="flex flex-wrap justify-between gap-x-3">
+            <dt className="text-muted">Ad ceiling</dt>
+            <dd className="text-fg">none set: Boost is off</dd>
+          </div>
+        )}
       </dl>
+      {brand.ads && (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+          <span data-last-sync="">{ads?.syncedAt ? `last sync ${ads.syncedAt.slice(0, 16).replace("T", " ")} UTC` : "never synced"}</span>
+          {actionable && <AdsButton action="sync" label="Sync ad spend" busyLabel="Syncing..." />}
+        </div>
+      )}
+      {boosts.length > 0 && (
+        <ul aria-label="Boosted posts" className="mt-3 divide-y divide-border border-t border-border">
+          {boosts.map((b) => (
+            <BoostRow key={b.postId} boost={b} currency={currency} maxCpc={brand.ads?.maxCpc} actionable={actionable} />
+          ))}
+        </ul>
+      )}
       {lines.some((l) => l.channel === "x") && (
         <p className="mt-2 text-xs text-muted">
           X posts are priced at X&apos;s pay-per-use rates read {X_PRICE.readOn}: {X_PRICE.post} {X_PRICE.currency} a post, {X_PRICE.withUrl.toFixed(2)} {X_PRICE.currency} when its text holds a link (config x.costPerPost overrides).
         </p>
       )}
     </div>
+  );
+}
+
+interface BoostView {
+  postId: string;
+  spend: number;
+  impressions: number;
+  clicks: number;
+  adStatus: string;
+  started: boolean;
+}
+
+/** One line per boosted post of the project: its synced sp:<id>:<postId> campaigns, plus a boost made since the last sync. */
+function boostsOf(ads: AdsFile | null, brand: string): BoostView[] {
+  const out = new Map<string, BoostView>();
+  for (const c of projectCampaigns(ads, brand)) {
+    const id = c.postId as string;
+    const v = out.get(id) ?? { postId: id, spend: 0, impressions: 0, clicks: 0, adStatus: "", started: false };
+    out.set(id, { ...v, spend: round2(v.spend + c.spend), impressions: v.impressions + c.impressions, clicks: v.clicks + c.clicks, adStatus: c.adStatus || v.adStatus });
+  }
+  for (const b of ads?.boosts ?? []) {
+    const v = out.get(b.postId) ?? { postId: b.postId, spend: 0, impressions: 0, clicks: 0, adStatus: "PAUSED", started: false };
+    out.set(b.postId, { ...v, started: Boolean(b.startedAt && !b.pausedAt) });
+  }
+  return [...out.values()];
+}
+
+function BoostRow({ boost, currency, maxCpc, actionable }: { boost: BoostView; currency: string; maxCpc?: number; actionable: boolean }) {
+  const cpc = costPerClick(boost.spend, boost.clicks);
+  const state = reviewState(boost.adStatus);
+  const advice = recommend(boost, maxCpc, currency);
+  const running = state === "active" || boost.started;
+  return (
+    <li data-boost={boost.postId} className="space-y-1 py-2 text-xs">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <span className="break-all font-mono text-fg">{boost.postId}</span>
+        <span data-review="" className="text-muted">
+          {state}
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-x-4 font-mono text-fg">
+        <span>
+          {formatMoney({ [currency]: boost.spend })} <span className="font-sans text-muted">spent</span>
+        </span>
+        <span>
+          {boost.impressions} <span className="font-sans text-muted">impressions</span>
+        </span>
+        <span>
+          {boost.clicks} <span className="font-sans text-muted">clicks</span>
+        </span>
+        <span>
+          {cpc === null ? "-" : `${cpc.toFixed(2)} ${currency}`} <span className="font-sans text-muted">per click</span>
+        </span>
+      </div>
+      {advice && (
+        <p data-advice="" className={advice.pause ? "text-red-500" : "text-muted"}>
+          Recommendation: {advice.text}
+        </p>
+      )}
+      {actionable && (
+        <div className="flex flex-wrap gap-2">
+          {running ? <AdsButton action="pause" post={boost.postId} label="Pause" busyLabel="Pausing..." /> : <AdsButton action="start" post={boost.postId} label="Start" busyLabel="Starting..." />}
+        </div>
+      )}
+    </li>
   );
 }

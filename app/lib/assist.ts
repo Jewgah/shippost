@@ -59,7 +59,10 @@ export function assistMessage(brand: Brand, job: AssistJob, channel: AccountChan
     if (a.sharedFrom) parts.push(`uses the account of project ${a.sharedFrom}`);
     data.push(`- ${name}: ${parts.join(", ")}`);
   }
-  if (brand.ads) data.push(`- Ads: Meta ad account ${flat(brand.ads.metaAdAccountId)}, spending ceiling ${brand.ads.ceiling.amount} ${flat(brand.ads.ceiling.currency)}`);
+  if (brand.ads) {
+    const c = brand.ads.ceiling;
+    data.push(`- Ads: Meta ad account ${flat(brand.ads.metaAdAccountId)}, ${c ? `spending ceiling ${c.amount} ${flat(c.currency)}` : "no spending ceiling set"}`);
+  }
   else data.push("- Ads: no ad account recorded");
   for (const c of brand.campaigns ?? []) data.push(`- Campaign "${flat(c.name)}": ${c.status}, ${c.budget} ${c.currency}${c.endsOn ? `, ends ${c.endsOn}` : ""}`);
   // A fence longer than any run of backticks inside, so no value can close it.

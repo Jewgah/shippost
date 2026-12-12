@@ -31,7 +31,7 @@ export interface DashProject {
   isDefault: boolean;
   managedBy?: string;
   accounts: Record<string, DashAccount>;
-  ads?: { ceiling: { amount: number; currency: string } };
+  ads?: { ceiling?: { amount: number; currency: string } };
   campaigns?: DashCampaign[];
 }
 
