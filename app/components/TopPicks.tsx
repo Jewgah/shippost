@@ -158,7 +158,8 @@ export default function TopPicks({
       // Queued before 2026-12-09 as page post + repost: move it to the profile before it can go out.
       if (item.mode !== "personal" && item.status === "queued") await api({ action: "mode", id: item.id, mode: "personal" });
       // The queue keeps the text an item was created with: take the draft's current one, edited or not.
-      if (item.status === "queued") await api({ action: "text", id: item.id });
+      // A failed one too: approved again, the scheduler requeues it with the text it holds.
+      if (item.status === "queued" || (item.status === "failed" && item.mode === "personal")) await api({ action: "text", id: item.id });
       const j = item.approved ? null : await api({ action: "approve", id: item.id, ...flag });
       return { id: item.id, video: j?.video ?? null };
     }
@@ -223,7 +224,8 @@ export default function TopPicks({
     const prompt = aiPrompt.trim();
     if (!prompt || aiBusy !== null) return;
     const n = active.n;
-    const queued = item?.status === "queued" ? item : null;
+    // A failed item too: approved, the scheduler would requeue it with the old text.
+    const pending = item?.status === "queued" || item?.status === "failed" ? item : null;
     setAiBusy(n);
     setMsg(null);
     try {
@@ -241,11 +243,11 @@ export default function TopPicks({
       // Approved with the old wording: the approval comes off first, so the scheduler can never post
       // a rewrite the author has not read.
       // Sent whatever the board last knew: the approval may have been given while the rewrite ran.
-      if (queued) await api({ action: "approve", id: queued.id, approved: false });
-      if (queued) await api({ action: "text", id: queued.id });
+      if (pending) await api({ action: "approve", id: pending.id, approved: false });
+      if (pending && (pending.status === "queued" || pending.mode === "personal")) await api({ action: "text", id: pending.id });
       setAiPrompt("");
       setAiOpen(false);
-      setMsg(queued?.approved ? "Post rewritten. It was approved with the old text, so the approval is off: read it, then approve it again." : "Post rewritten.");
+      setMsg(pending?.approved ? "Post rewritten. It was approved with the old text, so the approval is off: read it, then approve it again." : "Post rewritten.");
       router.refresh();
     } catch (e) {
       setMsg((e as Error).message);

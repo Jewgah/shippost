@@ -62,7 +62,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ date:
 // (taken here for the write, so none starts mid-save) and while the option's post is going out.
 // Same rule as the board's AI rewrite: the option's queued item takes the new text and loses its
 // approval, so nothing is posted with a wording the draft no longer has. A failed item loses its
-// approval too (the scheduler requeues an approved failed item and posts its stored text).
+// approval and takes the new text too (the scheduler requeues an approved failed item and posts its stored text).
 export async function PATCH(req: Request, { params }: { params: Promise<{ date: string }> }) {
   const blocked = blockCrossSite(req);
   if (blocked) return blocked;
@@ -109,8 +109,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ date: 
       const unapproved = pending.some((i) => i.approved);
       for (const i of pending) if (i.approved) writeItem({ ...i, approved: false }, brand);
       writeDraftFile(file, out);
-      // What /api/linkedin's "text" action does: a profile post re-reads its text from the draft.
-      for (const i of pending) if (i.status === "queued" && i.mode === "personal") writeItem({ ...i, approved: false, text: after }, brand);
+      // What /api/linkedin's "text" action does: a profile post, queued or failed, re-reads its text from the draft.
+      for (const i of pending) if (i.mode === "personal") writeItem({ ...i, approved: false, text: after }, brand);
       // A hand edit is a voice example (the main project's LinkedIn log, as /api/edit and the queue keep it).
       if (!brand) appendVoiceEdit(draftsDir, { draft: date, option, before, after });
       return NextResponse.json({ ok: true, changed: true, unapproved });

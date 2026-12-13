@@ -191,6 +191,10 @@ describe("POST /api/linkedin cards", () => {
     expect((await post({ action: "text", id: "text03" })).status).toBe(409);
     expect((await post({ action: "text", id: "text04" })).status).toBe(404);
     for (const id of ["text02", "text03", "text04"]) expect(read(id).text).toBe("old");
+    // A failed profile post too: approved again, the scheduler posts the text it holds.
+    put("text05", { mode: "personal", text: "old", status: "failed" });
+    expect((await post({ action: "text", id: "text05" })).status).toBe(200);
+    expect(read("text05")).toMatchObject({ text: "A post body.", status: "failed" });
   });
   it("switching mode keeps a picked card's own line", async () => {
     put("cards04", { mode: "company", authorCard: gif("brollwise"), comment: CARDS[1].text });

@@ -2,13 +2,21 @@
 
 A running log of notable changes, most recent first.
 
+## fix(board): a failed post approved again goes out with the draft's current text (2026-12-13)
+
+**Problem:** a failed LinkedIn item kept the text it was queued with. Approving it again from Top picks, after a hand edit or an AI rewrite, let the scheduler requeue it and post the old wording; an AI rewrite did not even take a failed item's approval off.
+
+**Solution:** the `text` action of `/api/linkedin` re-reads a failed profile post from its draft as it does a queued one; the board's Approve refreshes a failed profile post before approving it; the AI rewrite unapproves a failed item and refreshes it; the hand edit writes the new text into a failed profile post too.
+
+**Not built:** a failed company-mode item (queued before 2026-12-09) is unapproved but keeps its text, as a queued one already did.
+
 ## feat(board): edit a post's text by hand from Top picks (2026-12-12)
 
 **Problem:** the only way to change a post's wording from the board was the AI rewrite; fixing one word meant a prompt and a model run.
 
 **Solution:** a pencil on the post preview opens the text in place (Cmd/Ctrl+Enter saves, Esc cancels, a counter against LinkedIn's 3000). `PATCH /api/drafts/[date]` `{option, text}` replaces only that option's section A (`setCompanyPost`, read back to prove nothing else moved; `postTextProblem` refuses a line the draft would read as structure), written atomically (`writeDraftFile`). It takes the `.generating` lock, refuses while the post is going out, and applies the AI rewrite's rule: the queued item takes the new text and loses its approval (an approved failed item loses it too). A hand edit is logged as a voice example for the main project.
 
-**Not built:** re-approving a failed item does not refresh its text from the draft (true of AI edits too); a video job writing its `_Video:_` line can still race a save by milliseconds.
+**Not built:** a video job writing its `_Video:_` line can still race a save by milliseconds.
 
 ## feat(reddit): the 7-day warning follows the Reddit account across projects (2026-12-12)
 

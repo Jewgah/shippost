@@ -40,7 +40,7 @@ export const dynamic = "force-dynamic";
 //  - POST {date, option, mode, text, repost} adds an item and starts its 3 image renders;
 //  - POST {action: "trigger", id, image} posts the NEXT item, and only that one;
 //  - POST {action: "cards", id, page?, author?} picks the comment cards (lib/commentCards.ts), "" removes one;
-//  - POST {action: "text", id} re-reads a queued profile post's text from its draft (after an edit);
+//  - POST {action: "text", id} re-reads a queued or failed profile post's text from its draft (after an edit);
 //  - POST {action: "approve", id, autoVideo: true} (and an add with approved + autoVideo) also
 //    starts the option's video when it has none (lib/videoStart.ts), queued behind a running one;
 //  - GET lists the queue, and records a pick for every item that has been posted since.
@@ -231,7 +231,8 @@ function syncText(b: Record<string, unknown>) {
   if (!isQueueId(id)) return bad("invalid id");
   const item = readItem(id);
   if (!item) return bad("no such queue item", 404);
-  if (item.status !== "queued") return bad(`this post is ${item.status}, not queued`, 409);
+  // A failed item too: approved again, the scheduler requeues it and posts its stored text.
+  if (item.status !== "queued" && item.status !== "failed") return bad(`this post is ${item.status}, not queued or failed`, 409);
   if (item.mode !== "personal") return bad("only a post on your profile is refreshed from its draft", 409);
   let md: string;
   try {

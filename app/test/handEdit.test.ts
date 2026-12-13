@@ -203,11 +203,11 @@ describe("PATCH /api/drafts/[date]: the queue follows the AI rewrite's rule", ()
     expect(readQ(mainQueue(), "q-open").approved).toBeFalsy();
   });
 
-  it("an approved failed item and an approved company-mode item lose the approval, their text is left as the queue route leaves it", async () => {
+  it("an approved failed item loses the approval and takes the new text; a company-mode item only loses the approval", async () => {
     putItem(mainQueue(), item("q-failed", { status: "failed", approved: true }));
     putItem(mainQueue(), item("q-company", { mode: "company", approved: true, text: "Page version." }));
     await call({ option: 2, text: NEW2 });
-    expect(readQ(mainQueue(), "q-failed")).toMatchObject({ approved: false, text: "Second post - the one to edit.\n\nIt has two paragraphs." });
+    expect(readQ(mainQueue(), "q-failed")).toMatchObject({ approved: false, text: NEW2 });
     expect(readQ(mainQueue(), "q-company")).toMatchObject({ approved: false, text: "Page version." });
   });
 });
