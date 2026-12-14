@@ -2,7 +2,7 @@
 // `<draftsDir>/ledger.jsonl`. The ONE writer for it is appendLedger below, so the Facebook and
 // Instagram posters (SP-FB, SP-IG) call it when they land, exactly like the X and LinkedIn posters.
 //
-// Imported by app/scripts/x-post.mjs, app/scripts/fb-post.mjs and app/scripts/linkedin-post.mjs through Node's type
+// Imported by app/scripts/x-post.mjs, app/scripts/fb-post.mjs, app/scripts/linkedin-post.mjs and app/scripts/build-carousel.mjs through Node's type
 // stripping (like lib/xOauth.ts), so this file uses erasable TypeScript only, node built-ins only,
 // and no relative import. No `server-only`: the scripts run outside Next.
 //
@@ -264,6 +264,29 @@ export function projectAccounts(registryText: string | null, id: string): Accoun
   const brands = Array.isArray(raw?.brands) ? (raw.brands as Record<string, unknown>[]) : [];
   const entry = brands.find((b) => b && typeof b === "object" && b.id === id);
   return entry?.accounts && typeof entry.accounts === "object" ? (entry.accounts as AccountsOf) : {};
+}
+
+/**
+ * PURE. Project `id`'s name and site as the app shows them (lib/brands.ts parseBrand: the name trimmed, at most
+ * 80 characters, the id when it has none; the site trimmed, "" when it has none), or null when the registry text
+ * does not list it (or there is none). The first entry of an id wins, as in parseRegistry. For
+ * app/scripts/build-carousel.mjs `--project`, which runs outside Next and does not import lib/brands.ts (it is
+ * `server-only`: only a process-wide resolve hook, as in scripts/socials.mjs, gets past that, and the carousel's
+ * main build stays free of one). test/igSlidesProject.test.ts checks this against parseBrand.
+ */
+export function projectProfile(registryText: string | null, id: string): { id: string; name: string; siteUrl: string } | null {
+  if (!registryText || !BRAND_ID_RE.test(id)) return null;
+  let raw: Record<string, unknown>;
+  try {
+    raw = JSON.parse(registryText);
+  } catch {
+    return null;
+  }
+  const brands = Array.isArray(raw?.brands) ? (raw.brands as Record<string, unknown>[]) : [];
+  const entry = brands.find((b) => b && typeof b === "object" && b.id === id);
+  if (!entry) return null;
+  const name = str(entry.name).trim();
+  return { id, name: name ? name.slice(0, 80) : id, siteUrl: str(entry.siteUrl).trim() };
 }
 
 /** `~/.shippost/brands.json` (HOME decides), or null when it is absent. */

@@ -9,7 +9,8 @@
  *
  * Usage (from app/):
  *   npm run carousel -- 2026-09-06_145923 1
- *   node scripts/build-carousel.mjs --draft 2026-09-06_145923 --option 1 [--out-dir DIR]
+ *   npm run carousel -- 2026-09-06_145923 1 --project <project id>
+ *   node scripts/build-carousel.mjs --draft 2026-09-06_145923 --option 1 [--project ID] [--out-dir DIR]
  *
  * Writes <draftsDir>/.visuals/<draftId>-o<N>.pdf (and the source .slides.html beside it, so a
  * layout can be inspected in a browser without re-running this), plus each slide as a 1080x1350 PNG,
@@ -17,6 +18,13 @@
  * queue item takes as a carousel ("Use the slides as a carousel", POST /api/queue action "carousel").
  * The draft is <draftsDir>/<draftId>.md (LinkedIn), else the main project's Instagram draft
  * <draftsDir>/instagram/<draftId>.md.
+ *
+ * --project <id>, a project of ~/.shippost/brands.json other than the main one: the draft is ONLY that
+ * project's Instagram draft, <draftsDir>/brands/<id>/instagram/<draftId>.md (lib/channel.ts channelDir), the
+ * slides carry its registry name and site where the main build puts config.json `brand` (name, site, landing
+ * link), and everything is written to its own <draftsDir>/brands/<id>/instagram/.visuals/ (lib/linkedinQueue.ts
+ * visualsDir), where the queue's carousel action looks for that project's items. An unknown or invalid id, or a
+ * draft missing there, writes nothing. The main project's id, or "main", is the main build.
  *
  * WHY THIS IS CLI-ONLY, AND MUST NOT RUN DURING AN IMAGE RENDER
  * The app never builds a carousel: it only links to one that already exists (see
@@ -84,6 +92,13 @@ const flag = (args, name) => {
 
 async function main() {
   const args = process.argv.slice(2);
+  // An unknown flag is refused, never skipped: `--brand acme-kids` or `--project=acme-kids` would otherwise build
+  // the main project's slides without a word.
+  const unknown = args.find((a) => a.startsWith('--') && !['--draft', '--option', '--project', '--out-dir'].includes(a));
+  if (unknown) {
+    console.error(`unknown flag ${unknown.slice(0, 60)}: the flags are --draft, --option, --project <project id> and --out-dir`);
+    return 1;
+  }
   // Positionals are everything that is neither a `--flag` nor the value right after one, so
   // `<draftId> <option>` (the shape the plan's verification uses) and the flag form both work.
   const positional = [];
@@ -95,7 +110,7 @@ async function main() {
   const option = Number(flag(args, '--option') ?? positional[1]);
 
   if (!/^\d{4}-\d{2}-\d{2}(_(\d{6}|(?=.{1,40}$)(?=.*[a-z])[a-z0-9]+(-[a-z0-9]+)*))?$/ /* mirrors app/lib/draftId.ts: date, date_HHMMSS, or date_<product-slug> */.test(draftId)) {
-    console.error('usage: build-carousel.mjs <YYYY-MM-DD[_HHMMSS|_slug]> <option>   (or --draft … --option …)');
+    console.error('usage: build-carousel.mjs <YYYY-MM-DD[_HHMMSS|_slug]> <option> [--project <id>]   (or --draft … --option …)');
     return 1;
   }
   if (!Number.isInteger(option) || option < 1 || option > 99) {
@@ -105,7 +120,31 @@ async function main() {
 
   const cfg = loadConfig();
   const draftsDir = expandTilde(cfg?.output?.draftsDir || '~/Downloads/shippost-drafts');
-  const outDir = resolve(flag(args, '--out-dir') ?? process.env.SHIPPOST_VISUALS_DIR ?? join(draftsDir, '.visuals'));
+
+  // Another project's build: null for the main project (no --project, its id, or "main"), so that build is today's.
+  let project = null;
+  if (args.includes('--project')) {
+    const value = flag(args, '--project') ?? '';
+    const lib = await import('../lib/ledger.ts');
+    const { resolveProject } = await import('./fb-post.mjs');
+    const registryText = lib.readRegistryText();
+    const resolved = value ? resolveProject(value, registryText, cfg?.brand?.name, lib) : null;
+    if (!resolved) {
+      console.error(`not a project id: "${value.slice(0, 60)}" (--project takes an id of ~/.shippost/brands.json: lowercase letters, digits and dashes)`);
+      return 1;
+    }
+    if (!resolved.main) {
+      project = lib.projectProfile(registryText, resolved.id);
+      if (!project) {
+        console.error(`no project "${resolved.id}" in ~/.shippost/brands.json: nothing was built`);
+        return 1;
+      }
+    }
+  }
+  // The project's own Instagram folder (lib/channel.ts channelDir("instagram", id)).
+  const projectDir = project ? join(draftsDir, 'brands', project.id, 'instagram') : null;
+  // SHIPPOST_VISUALS_DIR names the main project's folder: another project's slides go to its own, where its queue looks.
+  const outDir = resolve(flag(args, '--out-dir') ?? (projectDir ? join(projectDir, '.visuals') : process.env.SHIPPOST_VISUALS_DIR ?? join(draftsDir, '.visuals')));
 
   const lock = join(draftsDir, '.rendering');
   try {
@@ -117,9 +156,16 @@ async function main() {
     /* no lock: nothing is rendering */
   }
 
+  // Another project: its own Instagram draft only, never the main project's of the same id.
+  if (projectDir && !existsSync(join(projectDir, `${draftId}.md`))) {
+    console.error(`project ${project.id} has no Instagram draft ${draftId} (looked for ${join(projectDir, `${draftId}.md`)}): nothing was built`);
+    return 1;
+  }
   // A LinkedIn draft (the drafts root) first; else the main project's Instagram draft of that id, so the
   // slides of an Instagram queue item's option can be built (its draft id is the one in the queue).
-  const draftFile = [join(draftsDir, `${draftId}.md`), join(draftsDir, 'instagram', `${draftId}.md`)].find((f) => existsSync(f));
+  const draftFile = projectDir
+    ? join(projectDir, `${draftId}.md`)
+    : [join(draftsDir, `${draftId}.md`), join(draftsDir, 'instagram', `${draftId}.md`)].find((f) => existsSync(f));
   if (!draftFile) {
     console.error(`no draft at ${join(draftsDir, `${draftId}.md`)} nor ${join(draftsDir, 'instagram', `${draftId}.md`)}`);
     return 1;
@@ -150,10 +196,16 @@ async function main() {
     /* keep the fallback palette */
   }
 
-  const { slides, dropped } = slidesFromOption(opt, {
-    landingUrl: cfg?.brand?.landingUrl,
-    siteUrl: cfg?.brand?.siteUrl,
-  });
+  // Another project's slides carry its registry name and site only: no landing link, nothing of config.json `brand`.
+  const { slides, dropped } = slidesFromOption(
+    opt,
+    project
+      ? { siteUrl: project.siteUrl }
+      : {
+          landingUrl: cfg?.brand?.landingUrl,
+          siteUrl: cfg?.brand?.siteUrl,
+        }
+  );
   if (slides.length < MIN_SLIDES) {
     console.error(
       `option ${option} is ${slides.length} slides long - too short to post as a carousel. ` +
@@ -163,7 +215,7 @@ async function main() {
   }
   const html = slidesHtml(slides, {
     tokens,
-    brandName: cfg?.brand?.name || '',
+    brandName: project ? project.name : cfg?.brand?.name || '',
     authorName: cfg?.author?.name || '',
     topic: opt.topic || '',
     heroDataUri,

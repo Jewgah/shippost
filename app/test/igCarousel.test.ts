@@ -58,11 +58,12 @@ function own(name: string) {
   fs.writeFileSync(f, "image bytes");
   return f;
 }
-const slideDir = () => path.join(tmp, ".visuals");
-function slides(draft: string, option: number, count: number) {
-  fs.mkdirSync(slideDir(), { recursive: true });
+// The main project's slides are in <draftsDir>/.visuals, another project's in its own Instagram folder's .visuals.
+const slideDir = (brand?: string) => (brand ? path.join(tmp, "brands", brand, "instagram", ".visuals") : path.join(tmp, ".visuals"));
+function slides(draft: string, option: number, count: number, brand?: string) {
+  fs.mkdirSync(slideDir(brand), { recursive: true });
   return Array.from({ length: count }, (_, i) => {
-    const f = path.join(slideDir(), `${draft}-o${option}-${i + 1}.png`);
+    const f = path.join(slideDir(brand), `${draft}-o${option}-${i + 1}.png`);
     fs.writeFileSync(f, "png");
     return f;
   });
@@ -286,7 +287,13 @@ describe("POST /api/queue {action: carousel}", () => {
     const before10 = rawIg("car-10", ACME);
     expect((await post({ action: "carousel", id: "car-10" })).status).toBe(404);
     expect(rawIg("car-10", ACME)).toBe(before10);
+    // The main project's slides of the same draft and option are not this project's (SP-IGSLIDES).
+    expect((await listed("car-10", cookie))?.slides).toBe(0);
+    expect((await post({ action: "carousel", id: "car-10" }, cookie)).status).toBe(409);
+    expect(rawIg("car-10", ACME)).toBe(before10);
+    const own10 = slides(DRAFT, 3, 2, ACME);
     expect((await post({ action: "carousel", id: "car-10" }, cookie)).status).toBe(200);
+    expect(JSON.parse(rawIg("car-10", ACME)).asset).toEqual(own10);
 
     expect((await post({ action: "carousel", id: "../car-8" })).status).toBe(400);
     expect((await post({ action: "carousel", id: "car-8", channel: "facebook" })).status).toBe(400);

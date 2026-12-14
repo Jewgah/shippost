@@ -102,7 +102,29 @@ app then offers a **Carousel PDF** link next to the image. Beside the PDF it als
 1080x1350 PNG, `<draft id>-o<N>-1.png` to `-<pages>.png`, from the same render (a rebuild with fewer
 slides removes the extra PNGs of that option, never another option's): an Instagram post takes them as a
 carousel (see Instagram, "Slides as a carousel"). The draft id can be a LinkedIn draft's or, when there
-is none of that id, an Instagram draft's of the main project (`<drafts dir>/instagram/<draft id>.md`). Slides come from the paragraphs of the
+is none of that id, an Instagram draft's of the main project (`<drafts dir>/instagram/<draft id>.md`).
+
+Another project's Instagram slides (a project of `~/.shippost/brands.json` other than the main one):
+
+```bash
+cd app && npm run carousel -- 2026-09-06_145923 1 --project <project id>
+```
+
+It reads ONLY that project's Instagram draft, `<drafts dir>/brands/<project id>/instagram/<draft id>.md`
+(never the main project's draft of the same id), puts the project's registry name where the main build puts
+`brand.name` and its registry `siteUrl` as the closing link when the first comment has none (no landing link:
+a project with no `siteUrl` gets no link), and writes everything to its own
+`<drafts dir>/brands/<project id>/instagram/.visuals/`, where its queue finds them. Nothing of config.json
+`brand` (name, site, landing link, logo) is on those slides. What stays the same for every project: the
+author's name (config.json `author.name`) signs the closing slide, an option whose first comment has no text
+closes on "More of what I build", the colours follow config.json `app.theme`, and slide 1 has no image behind
+it (images are only rendered for the main project's drafts). It builds Instagram drafts only, never a
+project's LinkedIn draft. An id not in the registry, an invalid id or a draft missing from that project's
+folder stops with a message and writes nothing; so does an unknown flag (`--brand`, `--project=...`) on any
+build. The main project's id, or `main`, is the plain build. `SHIPPOST_VISUALS_DIR` only moves the main project's folder; `--out-dir` moves
+either.
+
+Slides come from the paragraphs of the
 post, the closing slide carries the same link the option already puts in its first comment, and
 every word is real text in the PDF, never baked into the picture. Needs Node 22.18+ and the
 chromium Playwright installs (`npx playwright install chromium` if it is missing). Do not run it
@@ -666,8 +688,10 @@ from the board as they are. Meta's specs: images JPEG, 8 MB, 4:5 to 1.91:1, scal
   one (an approved post goes back to not approved); nothing is converted or sent then. **Approve** then puts
   them online as above. The paths are built by the app from the post's own draft and option, never sent by
   the page. The slides carry the option's text as it was when they were built: after editing the option,
-  build them again before using them. The slides of every project are looked up in `<drafts dir>/.visuals/`
-  by the post's draft id; `npm run carousel` builds them from the main project's drafts only.
+  build them again before using them. Each project's slides are looked up in its own folder, by the post's
+  draft id: `<drafts dir>/.visuals/` for the main project, `<drafts dir>/brands/<project id>/instagram/.visuals/`
+  for another one, which `npm run carousel -- <draft id> <N> --project <project id>` builds (see Carousels). A
+  project's post never gets another project's slides, even for the same draft id.
 
   **Check it once** after setting the bucket: `node app/scripts/ig-image.mjs --check` converts and
   uploads a tiny test image as `shippost/_check/check.jpg`, reads it back from its public address with no

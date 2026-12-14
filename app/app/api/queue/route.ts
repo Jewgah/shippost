@@ -14,7 +14,7 @@ import { loadConfig } from "@/lib/config";
 import { accountName, appendLedger, kindOf, readLedger } from "@/lib/ledger";
 import { NOTE_MAX, lastRedditPostAt, postedRecently, redditPostOf, subredditName } from "@/lib/reddit";
 import { recordPick } from "@/lib/voice";
-import { ATTACHED, VIDEO, attachVideoError, imagesFor, isQueueId, itemPath, listQueue, queueDir, readItem, variantImagePath, writeItem, type QueueItem } from "@/lib/linkedinQueue";
+import { ATTACHED, VIDEO, attachVideoError, imagesFor, isQueueId, itemPath, listQueue, queueDir, readItem, variantImagePath, visualsDir, writeItem, type QueueItem } from "@/lib/linkedinQueue";
 import { spawnDetached } from "@/lib/spawnDetached";
 import { hostImage } from "@/scripts/ig-image.mjs";
 
@@ -31,7 +31,8 @@ export const dynamic = "force-dynamic";
 //    config.json `instagram.imageBucket` is set (scripts/ig-image.mjs: the only request this route sends, to
 //    Google, never to a social network);
 //  - POST {channel: "instagram", action: "carousel", id} sets a queued item's asset to its option's slide PNGs
-//    (`npm run carousel`), paths built here from the item's own draft and option, never from the body;
+//    (`npm run carousel`, `--project <id>` for another project), paths built here from the item's own draft and
+//    option in the selected project's own folder, never from the body;
 //  - POST {channel: "facebook" | "instagram", action: "trigger", id} starts that channel's poster
 //    (app/scripts/fb-post.mjs, app/scripts/ig-post.mjs) for an approved, queued item of a project that
 //    has its OWN keys file for that channel (lib/brands.ts keysFileFor); the poster posts to that
@@ -141,7 +142,7 @@ export async function GET(req: Request) {
       ...i,
       media: hasMedia(i, c, brand) || (hosted && (localImageOf(i, brand) !== null || localListOf(i) !== null)),
       // Instagram: how many slide PNGs make this option's carousel, 0 when they cannot (none, one, over 20).
-      ...(c === "instagram" && i.status === "queued" ? { slides: carouselSize(slidesOf(i).length) } : {}),
+      ...(c === "instagram" && i.status === "queued" ? { slides: carouselSize(slidesOf(i, brand).length) } : {}),
     })),
     hasKeys: hasKeys(req, c),
     ...(c === "reddit" ? { subreddits: subredditsView(req, items, brand) } : {}),
@@ -256,13 +257,14 @@ function localListOf(item: QueueItem): string[] | null {
 
 /**
  * The slide PNGs `npm run carousel` (scripts/build-carousel.mjs) wrote for the item's own draft and option:
- * `<draftsDir>/.visuals/<draft>-o<N>-<k>.png`, k = 1, 2, ... in order, up to the first missing one. Built from
- * the item's validated draft id and option only. Every project's slides are in that one folder, the same one
- * the carousel PDF is in, found by the draft id (each drafting run has its own).
+ * `<dir>/<draft>-o<N>-<k>.png`, k = 1, 2, ... in order, up to the first missing one. Built from the item's
+ * validated draft id and option only. `<dir>` is the selected project's own: `<draftsDir>/.visuals` for the main
+ * project (beside its carousel PDF), `<draftsDir>/brands/<id>/instagram/.visuals` for another (`--project <id>`),
+ * so a project never gets another one's slides, even for the same draft id.
  */
-function slidesOf(item: QueueItem): string[] {
+function slidesOf(item: QueueItem, brand?: string): string[] {
   if (!isDraftId(item.draft) || !validOption(item.option)) return [];
-  const dir = path.join(loadConfig().resolved.draftsDir, ".visuals");
+  const dir = brand ? visualsDir("instagram", brand) : path.join(loadConfig().resolved.draftsDir, ".visuals");
   const out: string[] = [];
   for (let k = 1; k <= CAROUSEL_MAX + 1; k++) {
     const f = path.join(dir, slidePngName(item.draft, item.option, k));
@@ -306,8 +308,8 @@ function useSlides(b: Record<string, unknown>, c: QueueOnlyChannel, brand?: stri
   const item = readItem(b.id, c, brand);
   if (!item) return bad("no such queue item", 404);
   if (item.status !== "queued") return bad(`this post is ${item.status}, not queued`, 409);
-  const files = slidesOf(item);
-  const build = `npm run carousel -- ${item.draft} ${item.option}`;
+  const files = slidesOf(item, brand);
+  const build = `npm run carousel -- ${item.draft} ${item.option}${brand ? ` --project ${brand}` : ""}`;
   if (files.length < 2) return bad(`option ${item.option} has ${files.length ? "one slide" : "no slides"}: a carousel needs 2 to ${CAROUSEL_MAX} (build them with \`${build}\` in app/)`, 409);
   if (files.length > CAROUSEL_MAX) return bad(`option ${item.option} has more than ${CAROUSEL_MAX} slides, Instagram's most for a carousel`, 409);
   const next: QueueItem = { ...item, channel: c, asset: files, ...(item.approved ? { approved: false } : {}) };
