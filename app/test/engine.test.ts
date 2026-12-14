@@ -14,9 +14,10 @@ let tmp: string;
 let cfgPath: string;
 let draftsDir: string;
 
+// A temp HOME: a plain generate.sh run also drafts the connected socials it finds in ~/.shippost (none here).
 const sh = (script: string, env: Record<string, string> = {}) =>
   execFileSync("bash", [path.join(repoRoot, "engine", script)], {
-    env: { ...process.env, SHIPPOST_CONFIG: cfgPath, SHIPPOST_NO_NOTIFY: "1", ...env },
+    env: { ...process.env, HOME: path.join(tmp, "home"), SHIPPOST_CONFIG: cfgPath, SHIPPOST_NO_NOTIFY: "1", ...env },
     encoding: "utf8",
   });
 

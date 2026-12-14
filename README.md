@@ -108,7 +108,7 @@ while an image is rendering: it refuses, because the image model is already usin
 
 - [**Claude Code**](https://claude.com/claude-code), installed and signed in. The engine
   calls `claude -p` headless, billed to **your** Claude plan, with a model you can access.
-- **Node 18+ LTS** (newer works too) and **npm**.
+- **Node 18+ LTS** (newer works too) and **npm**. The weekly cycle's other socials need Node 22.18+.
 - **jq** (`brew install jq` on macOS).
 - **git**.
 - macOS (scheduling via launchd) or Linux (cron). Windows isn't supported in v1.
@@ -189,9 +189,38 @@ Exit codes: `0` all checks passed ("smoke: N checks passed"), `1` at least one l
     `launchctl load -w ~/Library/LaunchAgents/<your-label>.plist`.
   - **Linux:** see `engine/schedule/crontab.example`.
 
+## The weekly cycle: drafts on Sunday, posts on Tue + Thu
+
+One approval session a week for every network, then automatic posting. Nothing goes out that you did
+not approve.
+
+1. **Sunday, the drafts** (on a weekly schedule; on the default one, every scheduled run). The plain run of
+   `engine/generate.sh` (the scheduled one, or `bash engine/generate.sh` by hand without `--force`) writes the
+   LinkedIn batch, then one batch for every connected social of every
+   project: X, Facebook and Instagram, when the project's keys file exists (`~/.shippost/keys/<id>/<channel>.json`;
+   the main project's X keys are `~/.shippost/x-keys.json`), the social is not marked not planned, and the
+   project is not run by someone else (`managedBy`). X only for the main project: the X queue posts for no
+   other yet. Each batch is a normal channel run (`SHIPPOST_CHANNEL`, `SHIPPOST_BRAND_DIR` and the channel's
+   rules, exactly what the app's Generate button sets) with its own 2-day guard, and one that fails never
+   stops the next. `node app/scripts/socials.mjs` prints the list. Then ONE notification: LinkedIn's usual
+   line, plus "Other socials waiting for your OK: <project> Facebook 5, <project> Instagram failed, ..."
+   (a failed one plays the failure sound and leaves `.failures.log` in that social's folder). The app's
+   Generate button never fans out. Each connected social adds one model run to each scheduled run its
+   own guard lets through (one a week on a weekly schedule).
+2. **Your session.** On each tab, add the options you want to its queue, then approve them in the queue.
+   On X, **Approve** keeps the image picked at that moment. Instagram refuses to approve a post without
+   media it can take (see the table below).
+3. **Tue + Thu 9:00, the posts.** `app/scripts/post-next.mjs` posts LinkedIn's approved top pick first, as
+   before, then, for each connected social, the oldest approved, queued post, through the same trigger as
+   that queue's Post button (`/api/x-queue` for X, `/api/queue` for Facebook and Instagram): at most one
+   post per social per slot. Nothing approved there: nothing posted there. A failed post is never retried
+   on its own: look at the account first, then Back to the queue, which keeps it approved for the next
+   slot. `node app/scripts/post-next.mjs --dry-run`
+   lists what each queue would send and changes nothing.
+
 ## X (Twitter) drafts
 
-The top bar has a `LinkedIn | X` switch. The X tab has its own Generate button, its own draft list and its own "I posted this" log, all stored in an `x/` folder inside your drafts folder, so the LinkedIn side is untouched. Each option is one post of at most 280 characters (counted the way X counts: a link is 23, an emoji or a CJK character is 2), an optional thread of 2 to 5 posts, and the link in a first reply. "Open in X" opens X's compose window with the post prefilled (text only, X's compose link takes no image). "Add to queue" puts the option in the X queue (the queue icon in the top bar, on the X tab): it renders three 16:9 images (1600x900) from the option's one `_Suggested visuals:_` prompt, plus the 4:5 clip when `video` is configured (the clip has no 16:9 layout yet), and the Post button there publishes the post, its thread and its link reply through the X API. The scheduled run stays LinkedIn-only, and your LinkedIn posts seed the X voice until you have X posts of your own.
+The top bar has a `LinkedIn | X` switch. The X tab has its own Generate button, its own draft list and its own "I posted this" log, all stored in an `x/` folder inside your drafts folder, so the LinkedIn side is untouched. Each option is one post of at most 280 characters (counted the way X counts: a link is 23, an emoji or a CJK character is 2), an optional thread of 2 to 5 posts, and the link in a first reply. "Open in X" opens X's compose window with the post prefilled (text only, X's compose link takes no image). "Add to queue" puts the option in the X queue (the queue icon in the top bar, on the X tab): it renders three 16:9 images (1600x900) from the option's one `_Suggested visuals:_` prompt, plus the 4:5 clip when `video` is configured (the clip has no 16:9 layout yet), and the Post button there publishes the post, its thread and its link reply through the X API. With the main project's X keys set, the Sunday run drafts X too and an approved X post goes out at the next Tue or Thu slot (see "The weekly cycle"). Your LinkedIn posts seed the X voice until you have X posts of your own.
 
 ### X posting (optional, uses the X API)
 
@@ -297,8 +326,9 @@ registry the app has one project, built from `config.json` `brand`, and works ex
   has started; if none does (Warp not installed, for example), the reason is in `~/.shippost/assist/<id>.log`. Try the launcher on its own with
   `echo hello | node app/scripts/assist-launch.mjs --project <id> --lock /tmp/x.lock --token 1.2.a --dry-run`.
 - Pick the project in the top bar (shown once there are two). Posting, rendering and stats for a project
-  other than the main one arrive with its posters; scheduled runs stay on the main project. One
-  generation runs at a time, whatever the project.
+  other than the main one arrive with its posters; the weekly cycle (above) drafts and posts every
+  project's connected Facebook and Instagram, and X for the main project only. One generation runs at a
+  time from the app, whatever the project.
 
 ## Activity: every post sent, and what it cost
 
@@ -434,9 +464,11 @@ The queue refuses a post over the limit, and the generator is told the same rule
 | Reddit | 40,000, title 300 (assumed: from Reddit's archived open-source code) | none | clickable | optional |
 | TikTok | 2,200, counted in UTF-16 units, so an emoji counts 2 (TikTok's Content Posting API reference, read 2026-12-11; creators report 4,000 in the app, which no TikTok page we could read confirms) | no limit printed | not clickable (assumed) | a video is required to approve (an image does not count) |
 
-An Instagram post with no image or video can be queued but not approved. Until in-app media arrives for
-Instagram, add a `_Video:_ /absolute/path/to/clip.mp4` line to the option in its draft file, then click
-Approve.
+An Instagram post with no media Instagram takes can be queued but not approved, so it never fails at
+posting for that: the approval says what is missing. Until in-app media arrives for Instagram, add a
+`_Video:_ /absolute/path/to/clip.mp4` line to the option in its draft file, or write the image's public
+https `.jpg` address as the post's `asset` in its queue file (see "Instagram" below), then click Approve.
+A local image, the queue's candidate images included, does not count: Instagram is never sent one.
 
 **Reddit is posted by hand, on purpose.** The app makes no call to Reddit at all: no API, no cookie,
 no scraping, no keys. You post from your own browser, where you are signed in, and paste the address back.
@@ -693,7 +725,8 @@ engine/harvest.sh   gathers a digest: who you are, your brand, allowlisted git c
                     your custom Claude skills, recent drafts (anti-repeat), your voice corpus.
 engine/SKILL.md     the pipeline Claude follows: ideate → select 5 → scrub → draft →
                     humanize → score → rank → write a dated markdown file.
-engine/generate.sh  the scheduler wrapper (guard + headless run + notify).
+engine/generate.sh  the scheduler wrapper (guard + headless run + notify); its plain run also
+                    drafts every connected social (app/scripts/socials.mjs lists them).
 app/                reads the dated drafts, renders the cards, writes back your picks.
 ```
 

@@ -14,6 +14,9 @@ type Item = {
   thread?: string[];
   comment?: string;
   status: "queued" | "posting" | "posted" | "failed";
+  /** Approved for the Tue/Thu 9:00 slot, with candidate `image` (null: no image). */
+  approved?: boolean;
+  image?: number | null;
   error?: string;
   xIds?: string[];
   url?: string;
@@ -32,8 +35,9 @@ const btn =
   "min-h-[44px] cursor-pointer rounded-lg px-3 py-2 text-sm text-muted transition duration-200 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-50";
 
 // The X queue: each queued post with its 16:9 candidates (and the 4:5 clip when config `video` is
-// set) and its own Post button. Posting goes through the X API (app/scripts/x-post.mjs) on a click;
-// nothing is scheduled. A failed chain keeps the ids already posted, so Retry only posts the rest.
+// set), its own Post button, and Approve: an approved post goes out at the next Tue or Thu 9:00 slot
+// (app/scripts/post-next.mjs) with the candidate picked when it was approved. Posting goes through the
+// X API (app/scripts/x-post.mjs). A failed chain keeps the ids already posted, so Retry only posts the rest.
 export default function XQueueBoard({ pollMs = 3_000, onCount }: { pollMs?: number; onCount?: (queued: number) => void }) {
   const [q, setQ] = useState<Queue | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
@@ -160,6 +164,7 @@ export default function XQueueBoard({ pollMs = 3_000, onCount }: { pollMs?: numb
                 {" · "}
                 {renderLabel(i.render)}
                 {done > 0 && ` · ${done} already on X, Post continues after them`}
+                {i.approved && ` · Approved: goes out at the next Tue or Thu 9:00 slot, ${done > 0 || i.image == null ? "with no image" : `with ${candidateName(i.image)}`}`}
               </div>
             </div>
             <p className="line-clamp-3 whitespace-pre-line text-sm text-fg/90">{i.text}</p>
@@ -198,6 +203,15 @@ export default function XQueueBoard({ pollMs = 3_000, onCount }: { pollMs?: numb
                 className="min-h-[44px] cursor-pointer rounded-lg border border-accent bg-accent/15 px-5 py-2 text-sm font-semibold text-accent transition duration-200 hover:bg-accent/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-50"
               >
                 {busyId === i.id ? "Starting…" : done > 0 ? "Post the rest" : "Post"}
+              </button>
+              <button
+                type="button"
+                onClick={() => send(i.id, i.approved ? { action: "approve", approved: false } : { action: "approve", image: done > 0 ? null : chosen })}
+                disabled={Boolean(busyId) || (!i.approved && blockedByRender)}
+                aria-pressed={Boolean(i.approved)}
+                className={`${btn} border border-border`}
+              >
+                {i.approved ? "Unapprove" : "Approve"}
               </button>
               <button type="button" onClick={() => send(i.id, {}, "DELETE")} disabled={Boolean(busyId)} className={`${btn} hover:text-red-400`}>
                 Remove

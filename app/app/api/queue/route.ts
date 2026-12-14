@@ -8,7 +8,7 @@ import { isDraftId } from "@/lib/draftId";
 import { parseDraft } from "@/lib/draftParser";
 import { channelDir } from "@/lib/channel";
 import { CHANNEL_LABEL, isQueueChannel, type QueueOnlyChannel } from "@/lib/channelMeta";
-import { TEXT_RULES, mediaProblem, textProblem, titleProblem } from "@/lib/channelRules";
+import { TEXT_RULES, instagramCanPost, mediaProblem, textProblem, titleProblem } from "@/lib/channelRules";
 import { loadConfig } from "@/lib/config";
 import { accountName, appendLedger, kindOf, readLedger } from "@/lib/ledger";
 import { NOTE_MAX, lastRedditPostAt, postedRecently, redditPostOf, subredditName } from "@/lib/reddit";
@@ -62,9 +62,12 @@ const hasAsset = (asset: QueueItem["asset"]): boolean => (Array.isArray(asset) ?
 
 /**
  * An image or a video goes with the post: the one picked, the author's own (`_Video:_`), or a
- * candidate on disk. On a video-only channel (TikTok) an image never counts.
+ * candidate on disk. On a video-only channel (TikTok) an image never counts. Instagram: only what its
+ * poster can send (lib/channelRules.ts instagramCanPost), so a post never passes approval to fail at
+ * posting; a candidate on disk is a local image, which Instagram is never sent.
  */
 function hasMedia(item: QueueItem, c: QueueOnlyChannel, brand?: string): boolean {
+  if (c === "instagram") return instagramCanPost({ asset: item.asset, attachVideo: item.attachVideo && attachVideoError(item.attachVideo) === null ? item.attachVideo : undefined });
   const videoOnly = TEXT_RULES[c].videoOnly === true;
   if (hasAsset(item.asset) && (!videoOnly || (typeof item.asset === "string" && path.extname(item.asset).toLowerCase() === ".mp4"))) return true;
   if (item.attachVideo && attachVideoError(item.attachVideo) === null) return true;

@@ -67,6 +67,73 @@ notify() { # $1 = message, $2 = sound (macOS only)
   fi
 }
 
+# --- the weekly fan-out (the Sunday run) ---
+# The plain run (launchd, or by hand without --force: LinkedIn of the main project, no stamp) also drafts
+# every connected social of every project. app/scripts/socials.mjs prints one line per (project, channel)
+# pair (lib/brands.ts weeklyPairs: x, facebook or instagram, keys file present, not notPlanned) with the
+# env the app's Generate button would set (SHIPPOST_CHANNEL, the channel's rules, SHIPPOST_BRAND_DIR...).
+# Each pair is one run of this script in its own subshell, with its own 2-day guard: one failing never
+# stops the next. announce() then sends ONE notification for the whole run.
+FANOUT=0
+[ "$CHANNEL" = "linkedin" ] && [ -z "${SHIPPOST_BRAND_DIR:-}" ] && [ -z "${SHIPPOST_STAMP:-}" ] && [ "$FORCE" -ne 1 ] && FANOUT=1
+
+find_node() { # node, even under a minimal launchd/cron PATH
+  local c
+  c="$(command -v node 2>/dev/null)"
+  if [ -z "$c" ]; then
+    for c in /opt/homebrew/bin/node /usr/local/bin/node; do [ -x "$c" ] && break; c=""; done
+  fi
+  printf '%s' "$c"
+}
+
+# Sets FANOUT_SUMMARY ("acme Facebook 5, acme Instagram failed", "" when no pair) and FANOUT_FAILED.
+fan_out() {
+  FANOUT_SUMMARY="" FANOUT_FAILED=0
+  local node_bin line label dir pstamp n
+  node_bin="$(find_node)"
+  if [ -z "$node_bin" ]; then
+    echo "$(date '+%F %T') fan-out: node not found, the other socials are not drafted" >> "$LOG"
+    return 0
+  fi
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    label="$(jq -r '.label' <<< "$line")"
+    dir="$(jq -r '.dir' <<< "$line")"
+    pstamp="$(date +%F_%H%M%S)"
+    echo "$(date '+%F %T') fan-out: drafting $label" >> "$LOG"
+    (
+      while IFS= read -r -d '' kv; do export "${kv?}"; done < <(jq -j '.env | to_entries[] | select(.key | test("^SHIPPOST_[A-Z_]+$")) | "\(.key)=\(.value)\u0000"' <<< "$line")
+      # stdin from /dev/null: the run must never read the rest of the pair list.
+      SHIPPOST_STAMP="$pstamp" SHIPPOST_NO_NOTIFY=1 bash "$SELF_DIR/generate.sh" < /dev/null
+    ) >> "$LOG" 2>&1
+    # The pair's own result file: written by this run (its stamp) or left from an older one (guard skip).
+    # No result file at all is a failure too: only an older result means the guard skipped it.
+    case "$(jq -r --arg s "$pstamp" 'if .date != $s then "skipped" elif .ok then "ok" else "failed" end' "$dir/.last_generate.json" 2>/dev/null)" in
+      ok) n="$(grep -cE '^## .*Option [0-9]+' "$dir/$pstamp.md")" ;;
+      skipped) n="skipped (drafted in the last ${CFG_MIN_GAP_HOURS}h)" ;;
+      *) n="failed"; FANOUT_FAILED=1 ;;
+    esac
+    echo "$(date '+%F %T') fan-out: $label $n" >> "$LOG"
+    FANOUT_SUMMARY="${FANOUT_SUMMARY:+$FANOUT_SUMMARY, }$label $n"
+  done < <(SHIPPOST_CONFIG="$CONFIG" "$node_bin" --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$SELF_DIR/../app/scripts/socials.mjs" 2>> "$LOG")
+}
+
+# The run's one notification. On the plain run the connected socials are drafted first and the message
+# adds how many drafts wait on each; any other run notifies its own message, as before.
+announce() { # $1 = this run's message ("" when it has none: skipped by the guard), $2 = its sound
+  local msg="$1" sound="$2"
+  if [ "$FANOUT" -eq 1 ]; then
+    fan_out
+    if [ -n "$FANOUT_SUMMARY" ]; then
+      msg="${msg:+$msg. }Other socials waiting for your OK: $FANOUT_SUMMARY"
+      [ "$FANOUT_FAILED" -eq 1 ] && sound="Basso"
+    fi
+  fi
+  [ -n "$msg" ] || return 0
+  echo "$(date '+%F %T') notify: $msg" >> "$LOG"
+  notify "$msg" "$sound"
+}
+
 # --- 2-day guard (skipped when --force / on-demand) ---
 now=$(date +%s)
 if [ "$FORCE" -ne 1 ] && [ -f "$LAST_RUN" ]; then
@@ -74,6 +141,7 @@ if [ "$FORCE" -ne 1 ] && [ -f "$LAST_RUN" ]; then
   case "$last" in ''|*[!0-9]*) last=0 ;; esac # a corrupt .last_run must not break the arithmetic
   if [ $((now - last)) -lt "$MIN_GAP" ]; then
     echo "$(date '+%F %T') guard: only $((now - last))s since last run (< ${MIN_GAP}s), skipping" >> "$LOG"
+    announce "" "Glass" # the other socials keep their own guard
     exit 0
   fi
 fi
@@ -195,8 +263,8 @@ success_message() {
 # Only the top pick is rendered, one image at a time - the checkpoint needs ~20-24 GB of unified
 # memory. Every other option gets a "Render image" button in the app.
 #
-# Called AFTER notify() on purpose: the author hears about the drafts immediately, and the render
-# (~80 s warm) happens behind that. It takes the SAME `.rendering` lock the app's /api/render
+# Called AFTER notify() on purpose: the author hears about the drafts first (on the plain run, once
+# the other socials are drafted too, see announce), and the render (~80 s warm) happens behind that. It takes the SAME `.rendering` lock the app's /api/render
 # route uses, so a scheduled render and a button click can never load the model twice at once.
 render_star_visual() {
   [ "$CHANNEL" != "linkedin" ] && return 0 # LinkedIn only: X and the newer channels have no star render
@@ -302,9 +370,7 @@ if [ "$rc" -eq 0 ] && [ -f "$draft" ]; then
   echo "$(date '+%F %T') SUCCESS: $draft" >> "$LOG"
   # The board is the main project's: another project's drafts stay a plain list (app/page.tsx).
   if [ -z "${SHIPPOST_BRAND_DIR:-}" ]; then merge_into_board; fi
-  msg="$(success_message)"
-  echo "$(date '+%F %T') notify: $msg" >> "$LOG"
-  notify "$msg" "Glass"
+  announce "$(success_message)" "Glass"
   render_star_visual
 else
   exists="$([ -f "$draft" ] && echo yes || echo no)"
@@ -316,7 +382,5 @@ else
   } >> "$FAILURES"
   write_result false "$rc"
   echo "$(date '+%F %T') FAILED rc=$rc draft_exists=$exists" >> "$LOG"
-  msg="draft generation FAILED (rc=$rc), see .failures.log in your drafts dir"
-  echo "$(date '+%F %T') notify: $msg" >> "$LOG"
-  notify "$msg" "Basso"
+  announce "draft generation FAILED (rc=$rc), see .failures.log in your drafts dir" "Basso"
 fi

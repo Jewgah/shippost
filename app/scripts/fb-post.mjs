@@ -6,8 +6,8 @@
  *   node app/scripts/fb-post.mjs --job <id> [--brand <project id>]   post one queued item now
  *   node app/scripts/fb-post.mjs --check [--brand <project id>]      read the Page name once, print it
  *
- * Nothing is scheduled. POST /api/queue {channel: "facebook", action: "trigger", id} (the Post button
- * of the Facebook queue) spawns this for an approved, queued item. No `--brand`, `--brand <main id>`
+ * POST /api/queue {channel: "facebook", action: "trigger", id} (the Post button of the Facebook queue,
+ * or the Tue/Thu slot of app/scripts/post-next.mjs) spawns this for an approved, queued item. No `--brand`, `--brand <main id>`
  * or `--brand main` is the main project; any other id is that project.
  *
  * Where things are (the same layout as lib/brands.ts keysFileFor and lib/linkedinQueue.ts queueDir):

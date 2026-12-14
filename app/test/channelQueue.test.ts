@@ -358,10 +358,16 @@ describe("/api/queue approve and trigger", () => {
     expect(readItem("instagram", item.id).approved).toBeUndefined();
   });
 
-  it("approves an Instagram item that has a candidate image in its channel's .visuals", async () => {
+  it("refuses an Instagram item whose only image is a local candidate (Instagram is never sent one), and approves it once its asset is a public JPEG address", async () => {
     const { item } = await (await add("instagram")).json();
     fs.mkdirSync(path.join(tmp, "instagram", ".visuals"), { recursive: true });
     fs.writeFileSync(path.join(tmp, "instagram", ".visuals", `${item.id}-v1.png`), "png");
+    const res = await approve("instagram", item.id);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/public https \.jpg address/);
+    expect(readItem("instagram", item.id).approved).toBeUndefined();
+    const file = path.join(queueDir("instagram"), `${item.id}.json`);
+    fs.writeFileSync(file, JSON.stringify({ ...readItem("instagram", item.id), asset: "https://cdn.acme.example/launch.jpg" }));
     expect((await approve("instagram", item.id)).status).toBe(200);
     expect(readItem("instagram", item.id).approved).toBe(true);
   });
@@ -396,9 +402,11 @@ describe("/api/queue approve and trigger", () => {
       fs.writeFileSync(path.join(tmp, "brands", ACME, c, "2026-12-11_090000.md"), md(`acme ${c}`));
       for (const [headers, date, brand] of [[{}, DRAFT, undefined], [cookie, "2026-12-11_090000", ACME]] as const) {
         const { item } = await (await add(c, { date }, headers)).json();
-        const vis = brand ? path.join(tmp, "brands", brand, c, ".visuals") : path.join(tmp, c, ".visuals");
-        fs.mkdirSync(vis, { recursive: true });
-        fs.writeFileSync(path.join(vis, `${item.id}-v1.png`), "png"); // Instagram media
+        if (c === "instagram") {
+          // Instagram media: a public JPEG address (a local candidate image is never sent to Instagram).
+          const f = path.join(queueDir(c, brand), `${item.id}.json`);
+          fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), asset: "https://cdn.acme.example/a.jpg" }));
+        }
         expect((await approve(c, item.id, headers)).status, `${c} ${brand ?? "main"}`).toBe(200);
       }
     }

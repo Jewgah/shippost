@@ -1,19 +1,21 @@
 #!/usr/bin/env node
 /**
- * post-next.mjs - the scheduler's one step (launchd, Tue + Thu 9:00). Posts ONLY a top-list item Jordan
- * approved in the dashboard (company post + personal repost + comments, via the app's own queue and
- * runner); with nothing approved it posts nothing and sends a notification asking about the next pick.
+ * post-next.mjs - the scheduler's one step (launchd, Tue + Thu 9:00). Posts ONLY items Jordan approved in
+ * the dashboard: first LinkedIn's top-list item (company post + personal repost + comments, via the app's
+ * own queue and runner; with nothing approved it posts nothing and sends a notification asking about the
+ * next pick), then the oldest approved item of each connected social of each project (socialsStep below).
  *
  *   node app/scripts/post-next.mjs            post now
- *   node app/scripts/post-next.mjs --dry-run  say what would go out, change nothing
+ *   node app/scripts/post-next.mjs --dry-run  say what each queue would send, change nothing
  *   node app/scripts/post-next.mjs --remind   start the dashboard if down, then a notification that opens it
  *
  * The top list is the board (board.mjs: the list <draftsDir>/.board names); its options are in rank order.
  * Goes through the dashboard API (starting `npm run dev` if it is down) so asset choice, comment cards
- * and pick recording stay in one place (app/api/linkedin/route.ts).
+ * and pick recording stay in one place (app/api/linkedin/route.ts), and every other social is posted by
+ * the same trigger as its queue's Post button. SHIPPOST_CONFIG: another config (its app.port is the dashboard's).
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, openSync } from 'node:fs';
+import { existsSync, readFileSync, openSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,23 +24,25 @@ import { boardId } from './board.mjs';
 
 const APP = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ROOT = resolve(APP, '..');
-const BASE = 'http://localhost:3030';
 const dryRun = process.argv.includes('--dry-run');
 const log = (...m) => console.log(new Date().toISOString(), ...m);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const cfg = JSON.parse(readFileSync(join(ROOT, 'config.json'), 'utf8'));
-const DRAFTS = (cfg.output?.draftsDir ?? '~/Downloads/shippost-drafts').replace(/^~(?=\/|$)/, homedir());
+const tilde = (p) => p.replace(/^~(?=\/|$)/, homedir());
+const cfg = JSON.parse(readFileSync(process.env.SHIPPOST_CONFIG ? tilde(process.env.SHIPPOST_CONFIG) : join(ROOT, 'config.json'), 'utf8'));
+const DRAFTS = tilde(cfg.output?.draftsDir ?? '~/Downloads/shippost-drafts');
+const BASE = `http://localhost:${cfg.app?.port ?? 3030}`;
 
-// Same-origin header: the API refuses cross-site writes (lib/guard.ts) and a script sends none.
-const api = async (method, body) => {
-  const r = await fetch(`${BASE}/api/linkedin`, {
+// Same-origin header: the API refuses cross-site writes (lib/guard.ts) and a script sends none. `brand`:
+// another project than the main one, sent as the dashboard's Project picker sends it (its cookie).
+const api = async (method, body, path = '/api/linkedin', brand) => {
+  const r = await fetch(`${BASE}${path}`, {
     method,
-    headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },
+    headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin', ...(brand ? { Cookie: `shippost-brand=${brand}` } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`${method} /api/linkedin ${r.status}: ${j.error ?? '?'}`);
+  if (!r.ok) throw new Error(`${method} ${path} ${r.status}: ${j.error ?? '?'}`);
   return j;
 };
 
@@ -127,6 +131,52 @@ async function main() {
     if (!stats) return notify('Time to check your posts', 'Open shippost: approve, remove or post a pick.', BASE);
     return notify('How your posts are doing', `${quickLine(stats)} Open the stats.`, `${BASE}/stats`);
   }
+  // Each step on its own: LinkedIn failing (no top list, an API error) never keeps the other socials from their slot.
+  let failed = false;
+  for (const step of [linkedinStep, socialsStep]) {
+    try {
+      await step();
+    } catch (e) {
+      log('ERROR', e.message);
+      failed = true;
+    }
+  }
+  if (failed) process.exitCode = 1;
+}
+
+/**
+ * Jordan, 2026-12-14: one approval session a week for every network, then Tue + Thu 9:00 posts what he
+ * approved, never anything else. After LinkedIn, each connected (project, channel) pair (socials.mjs
+ * weeklyPairs): its oldest approved, queued item goes out through the same trigger as its queue's Post
+ * button (/api/x-queue for X, /api/queue for Facebook and Instagram), which re-checks keys, approval and
+ * a run in progress, then starts that channel's poster. Nothing approved: nothing posted there. One
+ * queue's error never stops the next. A dry run only says what each queue would send.
+ */
+export async function socialsStep(dry = dryRun) {
+  // Loaded here, after LinkedIn: socials.mjs needs Node 22.18+, and an older Node must not cost the LinkedIn slot.
+  const { nextApproved, weeklyPairs } = await import('./socials.mjs');
+  for (const p of await weeklyPairs()) {
+    try {
+      const item = await nextApproved(p);
+      if (!item) {
+        log(`${p.label}: nothing approved, nothing posted`);
+        continue;
+      }
+      if (dry) {
+        log(`DRY RUN: ${p.label} would post approved ${item.id}: ${String(item.text ?? '').split('\n')[0].slice(0, 100)}`);
+        continue;
+      }
+      // X: the candidate approved with it, none once part of the chain is on X (the Post button's rule).
+      if (p.channel === 'x') await api('POST', { action: 'trigger', id: item.id, image: item.xIds?.length ? null : (item.image ?? null) }, '/api/x-queue');
+      else await api('POST', { channel: p.channel, action: 'trigger', id: item.id }, '/api/queue', p.main ? undefined : p.brand.id);
+      log(`${p.label}: posting approved ${item.id}`);
+    } catch (e) {
+      log(`${p.label}: not posted: ${e.message}`);
+    }
+  }
+}
+
+async function linkedinStep() {
   const top = topList();
   let { items } = await api('GET');
   const gone = removed(top.id);
@@ -165,7 +215,16 @@ async function main() {
   log(`run over: ${done.id} is ${done.status}`);
 }
 
-main().catch((e) => {
-  log('ERROR', e.message);
-  process.exit(1);
-});
+// Run only as a script: the tests import socialsStep.
+const realPath = (p) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
+  }
+};
+if (process.argv[1] && realPath(process.argv[1]) === realPath(fileURLToPath(import.meta.url)))
+  main().catch((e) => {
+    log('ERROR', e.message);
+    process.exit(1);
+  });

@@ -344,6 +344,25 @@ export function keysFileFor(brandId: string, channel: AccountChannel): string {
   return path.join(shippostDir(), "keys", brandId, `${channel}.json`);
 }
 
+/** The socials the weekly cycle drafts on Sunday and posts on Tue + Thu by itself (LinkedIn has its own runs). */
+export const WEEKLY_CHANNELS = ["x", "facebook", "instagram"] as const;
+export type WeeklyChannel = (typeof WEEKLY_CHANNELS)[number];
+
+/**
+ * Every (project, channel) pair of the weekly cycle (engine/generate.sh on Sunday, app/scripts/post-next.mjs
+ * on Tue + Thu, through app/scripts/socials.mjs): a WEEKLY_CHANNELS social whose keys file exists
+ * (keysFileFor, never read here), on a project that did not mark it not planned and that the author runs
+ * himself (no managedBy). X on the main project only: the X queue queues and posts for no other
+ * (api/x-queue refuseOtherProject), so another project's drafts could never go out.
+ */
+export function weeklyPairs(): { brand: Brand; channel: WeeklyChannel; main: boolean }[] {
+  return listBrands().flatMap((brand) => {
+    if (brand.managedBy) return [];
+    const main = isDefaultBrand(brand.id);
+    return WEEKLY_CHANNELS.filter((ch) => (main || ch !== "x") && !isNotPlanned(brand, ch) && fs.existsSync(keysFileFor(brand.id, ch))).map((channel) => ({ brand, channel, main }));
+  });
+}
+
 /** "missing" is "no account yet"; "created" is an account that exists with no keys file. */
 export type AccountStatus = "connected" | "unchecked" | "created" | "missing";
 

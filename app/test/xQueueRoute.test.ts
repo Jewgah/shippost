@@ -134,6 +134,25 @@ describe("POST /api/x-queue actions, GET", () => {
     expect(spawned[0].slice(-2)).toEqual(["--job", "x1"]);
   });
 
+  it("approve keeps the candidate for the Tue/Thu slot, refuses one not on disk or an item not queued, and un-approves; nothing is started", async () => {
+    const { POST } = await import("@/app/api/x-queue/route");
+    writeX("a1");
+    writeX("a2", { status: "posted" });
+    expect((await POST(req({ action: "approve", id: "a1", image: 2 }))).status, "candidate 2 is not rendered yet").toBe(400);
+    expect((await POST(req({ action: "approve", id: "a1", image: 9 }))).status).toBe(400);
+    expect(readX("a1").approved).toBeUndefined();
+    fs.mkdirSync(path.join(tmp, "x", ".visuals"), { recursive: true });
+    fs.writeFileSync(path.join(tmp, "x", ".visuals", "a1-v2.png"), "png");
+    expect((await POST(req({ action: "approve", id: "a1", image: 2 }))).status).toBe(200);
+    expect(readX("a1")).toMatchObject({ status: "queued", approved: true, image: 2 });
+    expect((await POST(req({ action: "approve", id: "a1", approved: false }))).status).toBe(200);
+    expect(readX("a1").approved).toBe(false);
+    expect((await POST(req({ action: "approve", id: "a1", image: null }))).status).toBe(200);
+    expect(readX("a1")).toMatchObject({ approved: true, image: null });
+    expect((await POST(req({ action: "approve", id: "a2", image: null }))).status, "a posted item is not approved again").toBe(409);
+    expect(spawned).toHaveLength(0);
+  });
+
   it("requeue moves a failed item back to queued and keeps its xIds; a queued one is refused", async () => {
     const { POST } = await import("@/app/api/x-queue/route");
     writeX("f1", { status: "failed", xIds: ["11", "12"], error: "X answered HTTP 503" });

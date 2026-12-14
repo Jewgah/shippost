@@ -7,8 +7,8 @@
  *   node app/scripts/x-post.mjs --job <id> --dry-run    print the chain in order, send nothing
  *   node app/scripts/x-post.mjs --check                 prove the keys: GET /2/users/me, print the handle
  *
- * Nothing is scheduled. POST /api/x-queue {action: "trigger"} (the Post button in the X queue)
- * spawns this after setting the picked candidate as `asset`. Items are one JSON file each in
+ * POST /api/x-queue {action: "trigger"} (the Post button in the X queue, or the Tue/Thu slot of
+ * app/scripts/post-next.mjs for an approved item) spawns this after setting the picked candidate as `asset`. Items are one JSON file each in
  * <draftsDir>/x/.queue/<id>.json (see app/lib/linkedinQueue.ts):
  *   { id, channel: "x", text, thread: [..], comment, status, asset?, xIds?, url?, error? }
  *

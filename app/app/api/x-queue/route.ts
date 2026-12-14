@@ -33,9 +33,12 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // The manual X post queue: the LinkedIn queue's shape under <draftsDir>/x/ (lib/linkedinQueue.ts).
-// Nothing here is scheduled and nothing here talks to X: app/scripts/x-post.mjs does, on a click.
+// Nothing here talks to X: app/scripts/x-post.mjs does, on a click or, for an approved item, when the
+// Tue/Thu slot (app/scripts/post-next.mjs) sends the same trigger.
 //  - POST {date, option, text, thread, reply} adds an item and starts its 3 image renders (16:9);
 //  - POST {action: "trigger", id, image} posts that item, with candidate `image` or none;
+//  - POST {action: "approve", id, image, approved?} approves a queued item, with the candidate it goes out
+//    with, for the Tue/Thu 9:00 slot (app/scripts/post-next.mjs posts only approved items); approved: false un-approves;
 //  - POST {action: "requeue", id} puts a failed item back, keeping the ids already posted;
 //  - POST {action: "check"} runs `x-post.mjs --check` and answers with its line;
 //  - GET lists the X items, each with its X price before posting, and whether the keys file holds a
@@ -112,6 +115,7 @@ export async function POST(req: Request) {
   if (other) return other;
   if (b.action === "check") return check();
   if (b.action === "trigger") return trigger(b);
+  if (b.action === "approve") return approve(b);
   if (b.action === "requeue") return requeue(b);
   if (b.action !== undefined) return bad("unknown action");
   return addToQueue(b);
@@ -183,12 +187,18 @@ function addToQueue(b: Record<string, unknown>) {
   return NextResponse.json({ ok: true, item });
 }
 
+/** The candidate a body names: 1 to 4 (4 is the clip), null for none, undefined when it is neither. */
+function candidateOf(v: unknown): number | null | undefined {
+  if (v === null || v === undefined) return null;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= 4 ? n : undefined;
+}
+
 function trigger(b: Record<string, unknown>) {
   const id = b.id;
   if (!isQueueId(id)) return bad("invalid id");
-  const image = b.image === null || b.image === undefined ? null : Number(b.image);
-  if (image !== null && !(Number.isInteger(image) && image >= 1 && image <= 4))
-    return bad("image must be 1, 2, 3, 4 (the clip) or null");
+  const image = candidateOf(b.image);
+  if (image === undefined) return bad("image must be 1, 2, 3, 4 (the clip) or null");
 
   const items = listQueue(CH);
   settleDeadRuns(items);
@@ -206,6 +216,27 @@ function trigger(b: Record<string, unknown>) {
   writeItem({ ...item, asset, error: undefined });
   spawnDetached(poster(), ["--job", id], path.join(queueDir(CH), `${id}.log`));
   return NextResponse.json({ ok: true, started: true, id });
+}
+
+/**
+ * Approve a queued item for the Tue/Thu slot with the candidate it goes out with (`image`, checked on
+ * disk as the trigger checks it), or un-approve it (approved: false). Nothing is posted here.
+ */
+function approve(b: Record<string, unknown>) {
+  const id = b.id;
+  if (!isQueueId(id)) return bad("invalid id");
+  const item = readItem(id, CH);
+  if (!item) return bad("no such queue item", 404);
+  if (item.status !== "queued") return bad(`this post is ${item.status}, not queued`, 409);
+  if (b.approved === false) {
+    writeItem({ ...item, channel: CH, approved: false });
+    return NextResponse.json({ ok: true, item: readItem(id, CH) });
+  }
+  const image = candidateOf(b.image);
+  if (image === undefined) return bad("image must be 1, 2, 3, 4 (the clip) or null");
+  if (image !== null && !fs.existsSync(variantImagePath(id, image, CH))) return bad("that image does not exist (yet)");
+  writeItem({ ...item, channel: CH, approved: true, image });
+  return NextResponse.json({ ok: true, item: readItem(id, CH) });
 }
 
 /** A failed item goes back to the queue with its `xIds`: the next Post continues the chain. */

@@ -93,7 +93,30 @@ export function mediaProblem(channel: Channel, hasMedia: boolean): string | null
   if (!TEXT_RULES[channel].mediaRequired || hasMedia) return null;
   if (TEXT_RULES[channel].videoOnly)
     return `${LABEL[channel]} needs a video: this post has none, so it cannot be approved yet (add a _Video:_ line with an .mp4 path to the option in its draft, then approve again)`;
-  return `${LABEL[channel]} needs an image or a video: this post has none, so it cannot be approved yet (today, add a _Video:_ line with an .mp4 path to the option in its draft, then approve again)`;
+  const jpeg = TEXT_RULES[channel].imageFormat === "JPEG" ? ", or write the image's public https .jpg address as the post's asset in its queue file (a local image, the queue's candidates included, is not sent)" : "";
+  return `${LABEL[channel]} needs an image or a video it can post: this post has none, so it cannot be approved yet (add a _Video:_ line with an .mp4 path to the option in its draft${jpeg}, then approve again)`;
+}
+
+const isPublicJpeg = (v: unknown) => {
+  if (typeof v !== "string") return false;
+  try {
+    const u = new URL(v.trim());
+    return u.protocol === "https:" && /\.jpe?g$/i.test(u.pathname);
+  } catch {
+    return false;
+  }
+};
+const isLocalMp4 = (v: unknown) => typeof v === "string" && !/^[a-z][a-z0-9+.-]*:/i.test(v) && /\.mp4$/i.test(v);
+
+/**
+ * Instagram takes what app/scripts/ig-post.mjs can send (it decides; approval and the board follow it):
+ * one public JPEG address, a list of 1 to 20, or a local .mp4 (the item's own, else its `_Video:_`).
+ */
+export function instagramCanPost(i: { asset?: string | string[] | null; attachVideo?: string }): boolean {
+  const a = i.asset;
+  if (Array.isArray(a)) return a.length > 0 && a.length <= 20 && a.every(isPublicJpeg);
+  if (a) return isPublicJpeg(a) || isLocalMp4(a);
+  return isLocalMp4(i.attachVideo);
 }
 
 /** The same rules as one line for the engine's prompt, so the drafts are written to them. */

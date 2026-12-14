@@ -6,8 +6,8 @@
  * Usage (from the repo root):
  *   node app/scripts/ig-post.mjs --job <id> [--brand <project id>]   post one queued item now
  *
- * Nothing is scheduled. POST /api/queue {channel: "instagram", action: "trigger", id} (the Post button
- * of the Instagram queue) spawns this for an approved, queued item. No `--brand`, `--brand <main id>`
+ * POST /api/queue {channel: "instagram", action: "trigger", id} (the Post button of the Instagram queue,
+ * or the Tue/Thu slot of app/scripts/post-next.mjs) spawns this for an approved, queued item. No `--brand`, `--brand <main id>`
  * or `--brand main` is the main project; any other id is that project (fb-post.mjs resolveProject).
  *
  * Where things are (lib/brands.ts keysFileFor and lib/linkedinQueue.ts queueDir):

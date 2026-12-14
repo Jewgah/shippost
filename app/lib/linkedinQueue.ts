@@ -47,6 +47,8 @@ export interface QueueItem {
   pageComment?: string;
   /** Jordan approved it for the next Tue/Thu slot (app/scripts/post-next.mjs posts only approved items). */
   approved?: boolean;
+  /** X: the candidate approved with it (1 to 4, null for none), which the Tue/Thu slot sends to the trigger. */
+  image?: number | null;
   /** The card picked for the page's comment / the author's comment: its catalog GIF path (lib/commentCards.ts). Wins over the clip card at trigger time. */
   pageCard?: string | null;
   authorCard?: string | null;

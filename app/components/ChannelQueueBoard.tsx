@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { CHANNEL_LABEL, TIKTOK_UPLOAD_URL, draftHref, type QueueOnlyChannel } from "@/lib/channelMeta";
-import { TEXT_RULES } from "@/lib/channelRules";
+import { TEXT_RULES, instagramCanPost } from "@/lib/channelRules";
 import { NOTE_MAX, redditSubmitPage, redditSubmitUrl } from "@/lib/reddit";
 
 type Item = {
@@ -29,28 +29,6 @@ type Item = {
 /** Reddit: per subreddit (lowercase name), the project's note and its last post there. */
 type SubredditInfo = { note: string; lastPostedAt: string | null; recent: boolean };
 type Queue = { items: Item[]; hasKeys: boolean; subreddits?: Record<string, SubredditInfo> };
-
-const isPublicJpeg = (v: unknown) => {
-  if (typeof v !== "string") return false;
-  try {
-    const u = new URL(v.trim());
-    return u.protocol === "https:" && /\.jpe?g$/i.test(u.pathname);
-  } catch {
-    return false;
-  }
-};
-const isLocalMp4 = (v: unknown) => typeof v === "string" && !/^[a-z][a-z0-9+.-]*:/i.test(v) && /\.mp4$/i.test(v);
-
-/**
- * Instagram takes what app/scripts/ig-post.mjs can send (it decides; this only hides a Post that would
- * bounce): one public JPEG address, a list of 1 to 20, or a local .mp4 (the item's own, else its `_Video:_`).
- */
-function instagramCanPost(i: Item): boolean {
-  const a = i.asset;
-  if (Array.isArray(a)) return a.length > 0 && a.length <= 20 && a.every(isPublicJpeg);
-  if (a) return isPublicJpeg(a) || isLocalMp4(a);
-  return isLocalMp4(i.attachVideo);
-}
 
 /** The channels shippost posts to itself on a Post click (POST /api/queue trigger), and what each posts to. */
 const POSTED: Partial<Record<QueueOnlyChannel, { target: string; look: string }>> = {
