@@ -209,7 +209,8 @@ not approve.
    own guard lets through (one a week on a weekly schedule).
 2. **Your session.** On each tab, add the options you want to its queue, then approve them in the queue.
    On X, **Approve** keeps the image picked at that moment. Instagram refuses to approve a post without
-   media it can take (see the table below).
+   media it can take (see the table below); with an image host set (`instagram.imageBucket`, see
+   Instagram), its **Approve** first puts a local image online, so the slot needs no hand step.
 3. **Tue + Thu 9:00, the posts.** `app/scripts/post-next.mjs` posts LinkedIn's approved top pick first, as
    before, then, for each connected social, the oldest approved, queued post, through the same trigger as
    that queue's Post button (`/api/x-queue` for X, `/api/queue` for Facebook and Instagram): at most one
@@ -598,15 +599,42 @@ What goes out, decided by the post's file (the `asset` of its queue item):
 - a list of such addresses (2 to 20, in order): a carousel;
 - a local `.mp4` (the option's `_Video:_` line): a Reel, its bytes sent through Meta's resumable upload.
 
-**Images need a public JPEG address, and no image host is set up yet.** Meta: "JPEG is the only image
-format supported" and "the media must be hosted on a publicly accessible server". Instagram fetches the
-image itself; shippost never uploads an image anywhere. A local image (the queue's candidate images
-included), a `.png` address, or a local file inside a list is refused before anything is sent, and the
-post stays queued with that message. Until a host exists, an image post needs its address written by
-hand into the post's queue file (`<draftsDir>/instagram/.queue/<id>.json`, or the project's
-`brands/<id>/instagram/.queue/`), as `"asset": "https://.../photo.jpg"` or a list for a carousel. Reels
-work from the board today. Meta's specs: images JPEG, 8 MB, 4:5 to 1.91:1; Reels mp4 or mov, 3 seconds to
-15 minutes, 300 MB (shippost's own `_Video:_` cap is 200 MB).
+**Images need a public JPEG address.** Meta: "JPEG is the only image format supported" and "the media
+must be hosted on a publicly accessible server". Instagram fetches the image itself; the poster never
+uploads one. A local image (the queue's candidate images included), a `.png` address, or a local file
+inside a list is refused before anything is sent, and the post stays queued with that message. Reels work
+from the board as they are. Meta's specs: images JPEG, 8 MB, 4:5 to 1.91:1; Reels mp4 or mov, 3 seconds to
+15 minutes, 300 MB (shippost's own `_Video:_` cap is 200 MB). Two ways to give an image its address:
+
+- **An image host (optional, set once per machine).** Set `instagram.imageBucket` in `config.json`
+  (gitignored, never committed) to a Cloud Storage bucket that Firebase Storage serves, for example the
+  default Storage bucket of one of your Firebase projects (Firebase console, Storage, the `gs://` name
+  without `gs://`):
+
+  ```json
+  "instagram": { "imageBucket": "<your-bucket-name>" }
+  ```
+
+  Then **Approve** on an Instagram post whose image is local (the post's own `.png`, `.jpg` or `.jpeg`
+  file, else its first candidate image) converts it to JPEG with macOS `sips`, uploads it to that bucket as
+  `shippost/<project id>/<post id>.jpg` with a Firebase download token, and writes its public address
+  (`https://firebasestorage.googleapis.com/v0/b/<bucket>/o/<path>?alt=media&token=<token>`) as the post's
+  file, so the Tue + Thu slot posts it with no hand step. Anyone holding that address can read the image
+  (that is what makes it public for Instagram); a post that already has its address is not uploaded
+  again, and a JPEG over Instagram's 8 MB is refused before the upload. The upload signs in with your Application Default Credentials: run
+  `gcloud auth application-default login` once with an account that can write to the bucket (shippost
+  reads `~/.config/gcloud/application_default_credentials.json`, a signed-in user's, and exchanges its
+  refresh token at Google's token endpoint). No token is printed, logged or put in an error. When the
+  conversion or the upload fails, the approval is refused with what failed, and the post stays queued
+  and unapproved. With no bucket set, a local image is refused at approval as before.
+
+  **Check it once** after setting the bucket: `node app/scripts/ig-image.mjs --check` converts and
+  uploads a tiny test image as `shippost/_check/check.jpg`, reads it back from its public address with no
+  credentials (as Instagram does), and prints `ok` (exit 0), or what failed (exit 1; exit 2 when no
+  bucket is set).
+- **By hand, with no host:** write the image's address into the post's queue file
+  (`<draftsDir>/instagram/.queue/<id>.json`, or the project's `brands/<id>/instagram/.queue/`), as
+  `"asset": "https://.../photo.jpg"` or a list for a carousel.
 
 Each run, in order: read the day's quota (`GET /{ig-user-id}/content_publishing_limit`; when
 `quota_usage` has reached `config.quota_total` nothing is sent and the post stays queued), create the
@@ -651,13 +679,19 @@ The token is never printed, logged, written into the queue or the ledger, nor re
   carousel container is read), and that a list of one address is better sent as a plain image post;
 - the fallback link when Meta returns no `permalink`: the account's profile address from the registry;
 - the Graph API version `v27.0`, the one in Meta's examples on 2026-12-11. Meta's page gives both 100 and
-  50 posts per 24 hours: the quota endpoint's own numbers are what shippost trusts.
+  50 posts per 24 hours: the quota endpoint's own numbers are what shippost trusts;
+- the image host's public address and its `firebaseStorageDownloadTokens` metadata key: they are what
+  Firebase's own code uses (its JavaScript SDK builds the address, its Storage emulator reads the key), but
+  no Firebase page read documents them; `--check` is what proves them on your bucket.
 
 Sources (read 2026-12-11): developers.facebook.com/docs/instagram-platform/content-publishing/,
 /docs/instagram-platform/instagram-graph-api/reference/ig-user/media,
 /docs/instagram-platform/instagram-graph-api/reference/ig-user/content_publishing_limit,
 /docs/instagram-platform/instagram-graph-api/reference/ig-container,
-/docs/instagram-platform/instagram-graph-api/reference/ig-media.
+/docs/instagram-platform/instagram-graph-api/reference/ig-media. The image host (read 2026-12-14):
+docs.cloud.google.com/storage/docs/uploading-objects (the JSON API multipart upload),
+docs.cloud.google.com/storage/docs/json_api/v1/objects (`metadata`),
+developers.google.com/identity/protocols/oauth2/native-app (refreshing an access token).
 
 ## Publish ritual (~2 min)
 
@@ -686,6 +720,7 @@ All settings live in `config.json` (copied from `config.example.json`). Highligh
 | `engine.{claudeBin,model,minGapHours,language}` | Claude binary/model, the every-2-days guard, output language. |
 | `app.theme` | `neutral` (default), `midnight`, or `neon`. |
 | `x.costPerPost`, `x.costCurrency` | A flat X price per post and its currency (default `USD`), for the X queue card and the Activity page. Unset = X's own prices, 0.20 USD a post with a link and 0.015 USD any other (X posting); `x.costCurrency` alone changes nothing. |
+| `instagram.imageBucket` | Optional. The Cloud Storage bucket (one Firebase Storage serves) that Instagram **Approve** uploads a post's local image to, for the public JPEG address Instagram needs (see Instagram above; check it with `node app/scripts/ig-image.mjs --check`). Empty = a local image is refused at approval. |
 | `assist.terminal` | Where **Do it with Claude** opens its Claude session: `warp` (default), `terminal` (macOS Terminal.app) or `dry-run` (prints, opens nothing). |
 | `app.projectsRoot` | Where the in-app folder browser opens and "recent projects" are suggested from (default `~/Desktop/Projects`). |
 
@@ -697,7 +732,8 @@ client/employer repo.
 
 ## Privacy
 
-shippost is local-first and never uploads anything. **Your `config.json`,
+shippost is local-first: apart from what you post, the one upload is the optional Instagram image host
+(`instagram.imageBucket`), which puts a post's image in your own bucket when you approve it. **Your `config.json`,
 `postable-projects.txt`, `recent-posts.md`, and drafts are gitignored** — keep them that
 way; they contain your bio, brand, client list, and unpublished posts. Run
 `scripts/doctor.sh` to confirm nothing private is tracked. The repo you fork/clone ships

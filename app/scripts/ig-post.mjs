@@ -24,8 +24,9 @@
  *  - a list of 2 to 20 such addresses: a carousel, in that order (a list of one is an image post);
  *  - a local .mp4 file: a Reel, its bytes sent through the resumable upload.
  * Anything else (a local image, a .png address, a local file inside a list, no file) is refused and the
- * item stays queued: Instagram fetches images itself from a public server, and shippost sets up no
- * image host. The image's own host is never fetched from here.
+ * item stays queued: Instagram fetches images itself from a public server. This poster uploads no image:
+ * approval does, when config.json instagram.imageBucket is set (app/scripts/ig-image.mjs). The image's
+ * own host is never fetched from here.
  *
  * The flow: GET /{ig}/content_publishing_limit (refused when quota_usage >= config.quota_total), one
  * container (POST /{ig}/media; a carousel first makes one is_carousel_item container per image), for a
@@ -92,7 +93,7 @@ export const CAPTION_MAX = 2200;
 const CAROUSEL_MAX = 20;
 const RETRY_HINT = 'check the account before retrying';
 const JPEG_HELP =
-  'Instagram needs a public JPEG address for every image (an https address ending in .jpg or .jpeg): shippost sets up no image host, so put the image on a public server and write its address in the post';
+  'Instagram needs a public JPEG address for every image (an https address ending in .jpg or .jpeg): unapprove and approve the post again with an image host set (README, Instagram), or put the image on a public server and write its address in the post';
 
 const expandTilde = (p) => (p === '~' ? homedir() : p.startsWith('~/') ? join(homedir(), p.slice(2)) : p);
 const log = (...m) => console.log(new Date().toISOString(), ...m);

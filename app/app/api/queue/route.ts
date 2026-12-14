@@ -13,8 +13,9 @@ import { loadConfig } from "@/lib/config";
 import { accountName, appendLedger, kindOf, readLedger } from "@/lib/ledger";
 import { NOTE_MAX, lastRedditPostAt, postedRecently, redditPostOf, subredditName } from "@/lib/reddit";
 import { recordPick } from "@/lib/voice";
-import { ATTACHED, VIDEO, attachVideoError, imagesFor, isQueueId, itemPath, listQueue, queueDir, readItem, writeItem, type QueueItem } from "@/lib/linkedinQueue";
+import { ATTACHED, VIDEO, attachVideoError, imagesFor, isQueueId, itemPath, listQueue, queueDir, readItem, variantImagePath, writeItem, type QueueItem } from "@/lib/linkedinQueue";
 import { spawnDetached } from "@/lib/spawnDetached";
+import { hostImage } from "@/scripts/ig-image.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,7 +25,9 @@ export const dynamic = "force-dynamic";
 // selected project (the `shippost-brand` cookie). Nothing here talks to a social network:
 //  - GET ?channel=c lists the items and whether the project has a keys file for c (never its content);
 //  - POST {channel, date, option, text} adds a "queued" item from that channel's own draft;
-//  - POST {channel, action: "approve", id, approved?} approves (or un-approves) a queued item;
+//  - POST {channel, action: "approve", id, approved?} approves (or un-approves) a queued item; an Instagram
+//    item whose image is local gets it put online first when config.json `instagram.imageBucket` is set
+//    (scripts/ig-image.mjs: the only request this route sends, to Google, never to a social network);
 //  - POST {channel: "facebook" | "instagram", action: "trigger", id} starts that channel's poster
 //    (app/scripts/fb-post.mjs, app/scripts/ig-post.mjs) for an approved, queued item of a project that
 //    has its OWN keys file for that channel (lib/brands.ts keysFileFor); the poster posts to that
@@ -64,7 +67,8 @@ const hasAsset = (asset: QueueItem["asset"]): boolean => (Array.isArray(asset) ?
  * An image or a video goes with the post: the one picked, the author's own (`_Video:_`), or a
  * candidate on disk. On a video-only channel (TikTok) an image never counts. Instagram: only what its
  * poster can send (lib/channelRules.ts instagramCanPost), so a post never passes approval to fail at
- * posting; a candidate on disk is a local image, which Instagram is never sent.
+ * posting; a candidate on disk is a local image, which Instagram is never sent (approve puts it online first
+ * when an image bucket is set).
  */
 function hasMedia(item: QueueItem, c: QueueOnlyChannel, brand?: string): boolean {
   if (c === "instagram") return instagramCanPost({ asset: item.asset, attachVideo: item.attachVideo && attachVideoError(item.attachVideo) === null ? item.attachVideo : undefined });
@@ -126,8 +130,10 @@ export async function GET(req: Request) {
   if (c instanceof NextResponse) return c;
   const brand = brandArg(req);
   const items = isPosted(c) ? settleDeadRuns(listQueue(c, brand), c, brand) : listQueue(c, brand);
+  // Instagram with an image bucket set: a local image counts, since approval puts it online.
+  const hosted = c === "instagram" && loadConfig().instagram.imageBucket !== "";
   return NextResponse.json({
-    items: items.map((i) => ({ ...i, media: hasMedia(i, c, brand) })),
+    items: items.map((i) => ({ ...i, media: hasMedia(i, c, brand) || (hosted && localImageOf(i, brand) !== null) })),
     hasKeys: hasKeys(req, c),
     ...(c === "reddit" ? { subreddits: subredditsView(req, items, brand) } : {}),
   });
@@ -154,7 +160,7 @@ export async function POST(req: Request) {
     if (notPlanned) return notPlanned;
   }
   const brand = brandArg(req);
-  if (b.action === "approve") return approve(b, c, brand);
+  if (b.action === "approve") return approve(b, c, brand, brandFromRequest(req));
   if (b.action === "trigger") return trigger(req, b, c, brand);
   if (b.action === "posted") return posted(req, b, c, brand);
   if (b.action === "requeue") return requeue(b, c, brand);
@@ -210,19 +216,45 @@ function add(b: Record<string, unknown>, c: QueueOnlyChannel, brand?: string) {
   return NextResponse.json({ ok: true, item });
 }
 
-/** Approve (or un-approve with approved: false). Instagram refuses a post with no image or video here, not at posting. */
-function approve(b: Record<string, unknown>, c: QueueOnlyChannel, brand?: string) {
+/** The local image Instagram approval puts online: the item's own .png/.jpg/.jpeg file, else its first candidate image (1 to 3). */
+function localImageOf(item: QueueItem, brand?: string): string | null {
+  const a = item.asset;
+  if (hasAsset(a)) return typeof a === "string" && path.isAbsolute(a) && /\.(png|jpe?g)$/i.test(a) && fs.existsSync(a) ? a : null;
+  const v = imagesFor(item.id, "instagram", brand).find((n) => n !== VIDEO && n !== ATTACHED);
+  return v === undefined ? null : variantImagePath(item.id, v, "instagram", brand);
+}
+
+/**
+ * Approve (or un-approve with approved: false). Instagram refuses a post with no image or video here, not at posting.
+ * With config.json `instagram.imageBucket` set, an Instagram post whose image is local gets it converted to JPEG and
+ * uploaded (scripts/ig-image.mjs), and its public address as its asset; a failure refuses, nothing written.
+ */
+async function approve(b: Record<string, unknown>, c: QueueOnlyChannel, brand: string | undefined, project: string) {
   if (!isQueueId(b.id)) return bad("invalid id");
   const item = readItem(b.id, c, brand);
   if (!item) return bad("no such queue item", 404);
   if (item.status !== "queued") return bad(`this post is ${item.status}, not queued`, 409);
   const approving = b.approved !== false;
-  const next: QueueItem = { ...item, channel: c, approved: approving };
+  let next: QueueItem = { ...item, channel: c, approved: approving };
   if (approving) {
     // A `_Video:_` line added to the option after queueing counts: re-read from the draft.
     if (!hasMedia(next, c, brand)) {
       const video = optionOf(c, brand, item.draft, item.option)?.video;
       if (video && attachVideoError(video) === null) next.attachVideo = video;
+    }
+    const bucket = c === "instagram" && !hasMedia(next, c, brand) ? loadConfig().instagram.imageBucket : "";
+    const file = bucket ? localImageOf(next, brand) : null;
+    if (file) {
+      let asset: string;
+      try {
+        asset = await hostImage({ bucket, project, id: item.id, file });
+      } catch (e) {
+        return bad(`the image was not put online, so this post is not approved: ${(e as Error)?.message ?? e}`, 502);
+      }
+      // The upload took a moment: a post removed or sent meanwhile is not written back.
+      const now = readItem(item.id, c, brand);
+      if (now?.status !== "queued") return bad("this post was removed or sent while its image was uploading: nothing was approved", 409);
+      next = { ...now, channel: c, approved: true, asset, ...(next.attachVideo ? { attachVideo: next.attachVideo } : {}) };
     }
     const missing = mediaProblem(c, hasMedia(next, c, brand));
     if (missing) return bad(missing);

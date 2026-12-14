@@ -19,6 +19,8 @@ export interface ShippostConfig {
   engine: { claudeBin: string; model: string };
   /** X price override for the ledger and the X queue (lib/ledger.ts xCost): a flat price per post and its currency, as typed. Unset: X's two price classes (X_PRICE). */
   x: { costPerPost?: unknown; costCurrency?: unknown };
+  /** The Cloud Storage bucket Instagram approval puts a local image in (scripts/ig-image.mjs), "" for none: approval then refuses a local image. */
+  instagram: { imageBucket: string };
   /** The comment cards the board offers (app GIF + link). Card `id`'s GIF is `<draftsDir>/.cards/<id>.gif`. */
   commentCards: CommentCard[];
   // resolved absolute paths (convenience)
@@ -120,6 +122,7 @@ export function loadConfig(): ShippostConfig {
     video,
     engine,
     x: raw.x && typeof raw.x === "object" ? { costPerPost: raw.x.costPerPost, costCurrency: raw.x.costCurrency } : {},
+    instagram: { imageBucket: typeof raw.instagram?.imageBucket === "string" ? raw.instagram.imageBucket.trim() : "" },
     commentCards: parseCards(raw.commentCards),
     resolved: {
       draftsDir,

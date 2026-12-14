@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(instagram): approving a post with a local image puts it online as a public JPEG (2026-12-14)
+
+**Problem:** Instagram only takes an image from a public JPEG address, and shippost had no image host. An Instagram post whose image was a local candidate could not be approved, so it needed its address written by hand into its queue file before the Tue + Thu slot could post it.
+
+**Solution:** an optional, machine-local `instagram.imageBucket` in `config.json` (gitignored), read by `loadConfig`. With it set, **Approve** on an Instagram post that has no media Instagram takes but a local image (its own `.png`/`.jpg`/`.jpeg`, else its first candidate) calls `hostImage` in the new `app/scripts/ig-image.mjs`: macOS `sips` converts it to JPEG, the Application Default Credentials' refresh token (authorized_user) is exchanged at Google's token endpoint with plain `fetch`, one Cloud Storage JSON API multipart upload writes `shippost/<project>/<item id>.jpg` with a new `firebaseStorageDownloadTokens` value, and the Firebase download address becomes the item's asset, which `instagramCanPost` and the poster already take. A JPEG over Instagram's 8 MB is refused before the upload. A failed conversion, credential exchange or upload refuses the approval (502) with what failed, nothing written; a post removed or sent during the upload is not written back (409). No token is logged or put in an error. With a bucket set, the queue listing counts such a local image as media, so the board stops asking for a `_Video:_` line. No bucket set: today's refusal, word for word. `node app/scripts/ig-image.mjs --check` converts and uploads a 1x1 test image as `shippost/_check/check.jpg` and reads it back from its public address with no credentials. No new dependency.
+
+**Not built:** no real upload was made (mocked `fetch`, a `sips` stub, temp HOME): the public address format and the metadata key come from Firebase's own code, not a documented API, so `--check` on the real bucket is the proof. A carousel of local images, a local `.webp`/`.heic`, and resizing to Instagram's 4:5 to 1.91:1 are not handled. An approved post later unapproved keeps its hosted address; the object stays in the bucket.
+
 ## feat(weekly): Sunday drafts for every connected social, Tue + Thu posts what was approved (2026-12-14)
 
 **Problem:** only LinkedIn had a weekly rhythm. The Sunday run drafted LinkedIn alone and the Tue + Thu slot posted LinkedIn alone, so X, Facebook and Instagram needed a click per draft batch and per post, for every project. X items could not be approved at all, and an Instagram post could pass approval with a local candidate image that its poster then refused.

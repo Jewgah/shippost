@@ -75,6 +75,11 @@
     { "id": "my-app", "name": "My App", "url": "https://example.com", "text": "Try it yourself: https://example.com" }
   ],
 
+  "instagram": {
+    "_help": "Optional. imageBucket: a Cloud Storage bucket that Firebase Storage serves (e.g. your Firebase project's default Storage bucket). Instagram Approve then converts a post's local image to JPEG and uploads it there for its public address. Empty = a local image is refused at approval. Check with: node app/scripts/ig-image.mjs --check. See README, Instagram.",
+    "imageBucket": ""
+  },
+
   "assist": {
     "_help": "The terminal the Projects page's \"Do it with Claude\" button opens a Claude session in: warp (default), terminal (macOS Terminal.app) or dry-run (prints what it would do, opens nothing).",
     "terminal": "warp"

@@ -65,7 +65,7 @@ export function ConnectionLine({ channel, hasKeys }: { channel: QueueOnlyChannel
           ? `Connected: an approved post goes to ${POSTED[channel]!.target} when you press Post.`
           : `Keys found: posting to ${CHANNEL_LABEL[channel]} is not built yet, approved posts wait in the queue.`
         : "Not connected: approved posts wait in the queue."}{" "}
-      {channel === "instagram" && "Instagram takes an image only from a public JPEG address (https, .jpg): a local image is refused, a Reel is sent from its .mp4."}{" "}
+      {channel === "instagram" && "Instagram takes an image only from a public JPEG address (https, .jpg): a local image is refused unless an image host is set (README, Instagram), a Reel is sent from its .mp4."}{" "}
       <Link href="/settings" className="cursor-pointer text-accent underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
         {hasKeys ? "Settings" : `Connect ${CHANNEL_LABEL[channel]} in Settings`}
       </Link>
@@ -194,7 +194,7 @@ export default function ChannelQueueBoard({
           </div>
           {channel === "instagram" && i.approved && q?.hasKeys && !instagramCanPost(i) && (
             <p className="text-xs text-muted">
-              Not postable yet: Instagram takes an image only from a public JPEG address, and shippost has no image host. Add a _Video:_ line with an .mp4 to the option for a Reel, or put the image&apos;s https .jpg address in this post&apos;s queue file (see the README).
+              Not postable yet: Instagram takes an image only from a public JPEG address. Unapprove and approve it again with an image host set, add a _Video:_ line with an .mp4 to the option for a Reel, or put the image&apos;s https .jpg address in this post&apos;s queue file (see the README, Instagram).
             </p>
           )}
           {posted && i.approved && q?.hasKeys && (channel !== "instagram" || instagramCanPost(i)) && (

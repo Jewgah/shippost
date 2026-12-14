@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { CHANNELS, channelFromPath, channelHref, draftHref, isChannel } from "@/lib/channelMeta";
-import { TEXT_RULES, hashtagCount, mediaProblem, rulesPrompt, textLength, textProblem, titleProblem } from "@/lib/channelRules";
+import { TEXT_RULES, hashtagCount, instagramCanPost, mediaProblem, rulesPrompt, textLength, textProblem, titleProblem } from "@/lib/channelRules";
 import { X_LIMIT } from "@/lib/xText";
 
 describe("channel list", () => {
@@ -76,5 +76,17 @@ describe("text rules table", () => {
   it("gives the engine the same numbers", () => {
     expect(rulesPrompt("instagram")).toMatch(/2200 characters.*30 hashtags/);
     expect(rulesPrompt("reddit")).toMatch(/300 characters/);
+  });
+});
+
+describe("Instagram media", () => {
+  // The address approval writes once it put a local image online (app/scripts/ig-image.mjs).
+  const hosted = "https://firebasestorage.googleapis.com/v0/b/acme-images/o/shippost%2Facme%2F2026-12-10_120000-o1-abc123.jpg?alt=media&token=00000000-0000-4000-8000-000000000000";
+  it("takes a Firebase Storage download address whose path ends in .jpg, in approval and in the poster", async () => {
+    expect(instagramCanPost({ asset: hosted })).toBe(true);
+    expect(instagramCanPost({ asset: [hosted, hosted] })).toBe(true);
+    expect(instagramCanPost({ asset: hosted.replace("abc123.jpg", "abc123.png") })).toBe(false);
+    const { planOf } = await import("@/scripts/ig-post.mjs");
+    expect(planOf(hosted)).toEqual({ kind: "image", urls: [hosted] });
   });
 });
