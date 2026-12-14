@@ -103,6 +103,24 @@ export const MAX_MIDDLE_SLIDES = 7;
 export const MIN_SLIDES = 3;
 const MAX_BULLETS_PER_SLIDE = 4;
 
+/**
+ * Slide k (from 1) of option `option` of draft `draftId` as a PNG, beside the PDF in `.visuals/`. The ONE
+ * name: build-carousel.mjs writes it, POST /api/queue {action: "carousel"} reads it.
+ */
+export const slidePngName = (draftId: string, option: number, k: number) => `${draftId}-o${option}-${k}.png`;
+
+/**
+ * Of the file `names` in `.visuals/`, the slide PNGs of this draft's option past `count` slides: what a
+ * shorter rebuild removes. Only `<draftId>-o<option>-<digits>.png`: another draft or option never matches.
+ */
+export function staleSlidePngs(names: string[], draftId: string, option: number, count: number): string[] {
+  const own = new RegExp(`^${draftId.replace(/[^A-Za-z0-9]/g, "\\$&")}-o${option}-(\\d+)\\.png$`);
+  return names.filter((name) => {
+    const m = own.exec(name);
+    return m !== null && Number(m[1]) > count;
+  });
+}
+
 const firstUrl = (s: string): string | null => /(https?:\/\/[^\s<>"')\]]+)/.exec(s)?.[1] ?? null;
 
 /**

@@ -5,10 +5,11 @@ import path from "node:path";
 import { brandArg, brandFromRequest, getBrand, httpUrl, keysFileFor } from "@/lib/brands";
 import { blockCrossSite, refuseManaged, refuseNotPlanned } from "@/lib/guard";
 import { isDraftId } from "@/lib/draftId";
+import { slidePngName } from "@/lib/carousel";
 import { parseDraft } from "@/lib/draftParser";
 import { channelDir } from "@/lib/channel";
 import { CHANNEL_LABEL, isQueueChannel, type QueueOnlyChannel } from "@/lib/channelMeta";
-import { TEXT_RULES, instagramCanPost, mediaProblem, textProblem, titleProblem } from "@/lib/channelRules";
+import { TEXT_RULES, instagramCanPost, isPublicJpeg, mediaProblem, textProblem, titleProblem } from "@/lib/channelRules";
 import { loadConfig } from "@/lib/config";
 import { accountName, appendLedger, kindOf, readLedger } from "@/lib/ledger";
 import { NOTE_MAX, lastRedditPostAt, postedRecently, redditPostOf, subredditName } from "@/lib/reddit";
@@ -26,8 +27,11 @@ export const dynamic = "force-dynamic";
 //  - GET ?channel=c lists the items and whether the project has a keys file for c (never its content);
 //  - POST {channel, date, option, text} adds a "queued" item from that channel's own draft;
 //  - POST {channel, action: "approve", id, approved?} approves (or un-approves) a queued item; an Instagram
-//    item whose image is local gets it put online first when config.json `instagram.imageBucket` is set
-//    (scripts/ig-image.mjs: the only request this route sends, to Google, never to a social network);
+//    item whose image is local, or whose carousel list holds local images, gets them put online first when
+//    config.json `instagram.imageBucket` is set (scripts/ig-image.mjs: the only request this route sends, to
+//    Google, never to a social network);
+//  - POST {channel: "instagram", action: "carousel", id} sets a queued item's asset to its option's slide PNGs
+//    (`npm run carousel`), paths built here from the item's own draft and option, never from the body;
 //  - POST {channel: "facebook" | "instagram", action: "trigger", id} starts that channel's poster
 //    (app/scripts/fb-post.mjs, app/scripts/ig-post.mjs) for an approved, queued item of a project that
 //    has its OWN keys file for that channel (lib/brands.ts keysFileFor); the poster posts to that
@@ -133,7 +137,12 @@ export async function GET(req: Request) {
   // Instagram with an image bucket set: a local image counts, since approval puts it online.
   const hosted = c === "instagram" && loadConfig().instagram.imageBucket !== "";
   return NextResponse.json({
-    items: items.map((i) => ({ ...i, media: hasMedia(i, c, brand) || (hosted && localImageOf(i, brand) !== null) })),
+    items: items.map((i) => ({
+      ...i,
+      media: hasMedia(i, c, brand) || (hosted && (localImageOf(i, brand) !== null || localListOf(i) !== null)),
+      // Instagram: how many slide PNGs make this option's carousel, 0 when they cannot (none, one, over 20).
+      ...(c === "instagram" && i.status === "queued" ? { slides: carouselSize(slidesOf(i).length) } : {}),
+    })),
     hasKeys: hasKeys(req, c),
     ...(c === "reddit" ? { subreddits: subredditsView(req, items, brand) } : {}),
   });
@@ -164,6 +173,7 @@ export async function POST(req: Request) {
   if (b.action === "trigger") return trigger(req, b, c, brand);
   if (b.action === "posted") return posted(req, b, c, brand);
   if (b.action === "requeue") return requeue(b, c, brand);
+  if (b.action === "carousel") return useSlides(b, c, brand);
   if (b.action === "note") return saveNote(b, c, brand);
   if (b.action !== undefined) return bad("unknown action");
   return add(b, c, brand);
@@ -227,10 +237,89 @@ function localImageOf(item: QueueItem, brand?: string): string | null {
   return v === undefined ? null : variantImagePath(item.id, v, "instagram", brand);
 }
 
+// Instagram's carousel holds 1 to 20 images (scripts/ig-post.mjs CAROUSEL_MAX).
+const CAROUSEL_MAX = 20;
+const carouselSize = (n: number) => (n >= 2 && n <= CAROUSEL_MAX ? n : 0);
+const isLocalImage = (v: unknown): v is string => typeof v === "string" && path.isAbsolute(v) && LOCAL_IMAGE_RE.test(v);
+
+/**
+ * The carousel Instagram approval puts online: the item's list of 1 to 20 entries, each a public JPEG address
+ * or an absolute path to a local image, at least one local. Whether each file exists is checked at approval,
+ * so a missing one is named there rather than counted as no media.
+ */
+function localListOf(item: QueueItem): string[] | null {
+  const a = item.asset;
+  if (!Array.isArray(a) || a.length === 0 || a.length > CAROUSEL_MAX) return null;
+  if (!a.every((v) => isPublicJpeg(v) || isLocalImage(v)) || !a.some(isLocalImage)) return null;
+  return a;
+}
+
+/**
+ * The slide PNGs `npm run carousel` (scripts/build-carousel.mjs) wrote for the item's own draft and option:
+ * `<draftsDir>/.visuals/<draft>-o<N>-<k>.png`, k = 1, 2, ... in order, up to the first missing one. Built from
+ * the item's validated draft id and option only. Every project's slides are in that one folder, the same one
+ * the carousel PDF is in, found by the draft id (each drafting run has its own).
+ */
+function slidesOf(item: QueueItem): string[] {
+  if (!isDraftId(item.draft) || !validOption(item.option)) return [];
+  const dir = path.join(loadConfig().resolved.draftsDir, ".visuals");
+  const out: string[] = [];
+  for (let k = 1; k <= CAROUSEL_MAX + 1; k++) {
+    const f = path.join(dir, slidePngName(item.draft, item.option, k));
+    if (!fs.existsSync(f)) break;
+    out.push(f);
+  }
+  return out;
+}
+
+/**
+ * Put each local entry of an Instagram carousel online (scripts/ig-image.mjs hostImage, the same conversion a
+ * single image gets) as `<item id>-<n>`, n its position from 1; public addresses are kept as they are, never
+ * fetched. Resolves the list in the same order, or the reason the approval is refused, naming the entry.
+ */
+async function hostList(list: string[], bucket: string, project: string, id: string): Promise<string[] | NextResponse> {
+  const missing = list.find((v) => isLocalImage(v) && !fs.statSync(v, { throwIfNoEntry: false })?.isFile());
+  if (missing) return bad(`${path.basename(missing)} (image ${list.indexOf(missing) + 1} of ${list.length}) does not exist or is not a file, so this post is not approved: ${missing}`);
+  const out: string[] = [];
+  for (const [k, v] of list.entries()) {
+    if (!isLocalImage(v)) {
+      out.push(v);
+      continue;
+    }
+    try {
+      out.push(await hostImage({ bucket, project, id: `${id}-${k + 1}`, file: v }));
+    } catch (e) {
+      return bad(`${path.basename(v)} (image ${k + 1} of ${list.length}) was not put online, so this post is not approved: ${(e as Error)?.message ?? e}`, 502);
+    }
+  }
+  return out;
+}
+
+/**
+ * Instagram: the item's asset becomes its option's slide PNGs (slidesOf: 2 to 20), replacing any earlier one.
+ * Nothing is converted or sent here: approval puts them online. An approved item goes back to unapproved, so
+ * its new files get that approval before any slot posts it. The body only names the item.
+ */
+function useSlides(b: Record<string, unknown>, c: QueueOnlyChannel, brand?: string) {
+  if (c !== "instagram") return bad(`slides as a carousel are for Instagram only, not ${CHANNEL_LABEL[c]}`);
+  if (!isQueueId(b.id)) return bad("invalid id");
+  const item = readItem(b.id, c, brand);
+  if (!item) return bad("no such queue item", 404);
+  if (item.status !== "queued") return bad(`this post is ${item.status}, not queued`, 409);
+  const files = slidesOf(item);
+  const build = `npm run carousel -- ${item.draft} ${item.option}`;
+  if (files.length < 2) return bad(`option ${item.option} has ${files.length ? "one slide" : "no slides"}: a carousel needs 2 to ${CAROUSEL_MAX} (build them with \`${build}\` in app/)`, 409);
+  if (files.length > CAROUSEL_MAX) return bad(`option ${item.option} has more than ${CAROUSEL_MAX} slides, Instagram's most for a carousel`, 409);
+  const next: QueueItem = { ...item, channel: c, asset: files, ...(item.approved ? { approved: false } : {}) };
+  writeItem(next, brand);
+  return NextResponse.json({ ok: true, item: next });
+}
+
 /**
  * Approve (or un-approve with approved: false). Instagram refuses a post with no image or video here, not at posting.
  * With config.json `instagram.imageBucket` set, an Instagram post whose image is local gets it converted to JPEG and
- * uploaded (scripts/ig-image.mjs), and its public address as its asset; a failure refuses, nothing written.
+ * uploaded (scripts/ig-image.mjs), and its public address as its asset; a carousel list gets each local entry
+ * uploaded the same way (hostList), in place; a failure refuses, nothing written.
  */
 async function approve(b: Record<string, unknown>, c: QueueOnlyChannel, brand: string | undefined, project: string) {
   if (!isQueueId(b.id)) return bad("invalid id");
@@ -246,8 +335,16 @@ async function approve(b: Record<string, unknown>, c: QueueOnlyChannel, brand: s
       if (video && attachVideoError(video) === null) next.attachVideo = video;
     }
     const bucket = c === "instagram" && !hasMedia(next, c, brand) ? loadConfig().instagram.imageBucket : "";
-    const file = bucket ? localImageOf(next, brand) : null;
-    if (file) {
+    const list = bucket ? localListOf(next) : null;
+    const file = bucket && !list ? localImageOf(next, brand) : null;
+    if (list) {
+      const hosted = await hostList(list, bucket, project, item.id);
+      if (hosted instanceof NextResponse) return hosted;
+      // The uploads took a moment: a post removed or sent meanwhile is not written back.
+      const now = readItem(item.id, c, brand);
+      if (now?.status !== "queued") return bad("this post was removed or sent while its images were uploading: nothing was approved", 409);
+      next = { ...now, channel: c, approved: true, asset: hosted, ...(next.attachVideo ? { attachVideo: next.attachVideo } : {}) };
+    } else if (file) {
       let asset: string;
       try {
         asset = await hostImage({ bucket, project, id: item.id, file });

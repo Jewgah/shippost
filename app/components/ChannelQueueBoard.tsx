@@ -21,6 +21,8 @@ type Item = {
   attachVideo?: string;
   /** The post's own file: a path or an address; Instagram, a list of addresses is a carousel. */
   asset?: string | string[] | null;
+  /** Instagram, queued: how many slide PNGs `npm run carousel` built for this option (0 when none). */
+  slides?: number;
   error?: string;
   /** Once posted (Facebook, Instagram, Reddit): the post's address. */
   url?: string;
@@ -192,6 +194,17 @@ export default function ChannelQueueBoard({
               Open the draft
             </Link>
           </div>
+          {channel === "instagram" && i.slides !== undefined && i.slides >= 2 && i.slides <= 20 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={() => send(i.id, { action: "carousel" })} disabled={Boolean(busyId)} className={`${btn} border border-border`}>
+                Use the slides as a carousel
+              </button>
+              <span className="text-xs text-muted">
+                {i.slides} slides built for this option become this post&apos;s images, in order
+                {i.approved ? ", and it goes back to not approved" : ""}. With an image host set, Approve puts them online. Edited the option since? Build the slides again first.
+              </span>
+            </div>
+          )}
           {channel === "instagram" && i.approved && q?.hasKeys && !instagramCanPost(i) && (
             <p className="text-xs text-muted">
               Not postable yet: Instagram takes an image only from a public JPEG address. Unapprove and approve it again with an image host set, add a _Video:_ line with an .mp4 to the option for a Reel, or put the image&apos;s https .jpg address in this post&apos;s queue file (see the README, Instagram).

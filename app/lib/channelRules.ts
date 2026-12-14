@@ -97,7 +97,8 @@ export function mediaProblem(channel: Channel, hasMedia: boolean): string | null
   return `${LABEL[channel]} needs an image or a video it can post: this post has none, so it cannot be approved yet (add a _Video:_ line with an .mp4 path to the option in its draft${jpeg}, then approve again)`;
 }
 
-const isPublicJpeg = (v: unknown) => {
+/** An https address whose path ends in .jpg or .jpeg (any letter case): the only image Instagram fetches. */
+export const isPublicJpeg = (v: unknown) => {
   if (typeof v !== "string") return false;
   try {
     const u = new URL(v.trim());

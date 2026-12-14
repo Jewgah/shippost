@@ -12,7 +12,11 @@
  *   node scripts/build-carousel.mjs --draft 2026-09-06_145923 --option 1 [--out-dir DIR]
  *
  * Writes <draftsDir>/.visuals/<draftId>-o<N>.pdf (and the source .slides.html beside it, so a
- * layout can be inspected in a browser without re-running this).
+ * layout can be inspected in a browser without re-running this), plus each slide as a 1080x1350 PNG,
+ * <draftId>-o<N>-<k>.png (k = 1..pages), screenshotted from the same page: the images an Instagram
+ * queue item takes as a carousel ("Use the slides as a carousel", POST /api/queue action "carousel").
+ * The draft is <draftsDir>/<draftId>.md (LinkedIn), else the main project's Instagram draft
+ * <draftsDir>/instagram/<draftId>.md.
  *
  * WHY THIS IS CLI-ONLY, AND MUST NOT RUN DURING AN IMAGE RENDER
  * The app never builds a carousel: it only links to one that already exists (see
@@ -33,7 +37,7 @@
  * Playwright is pinned to the 1.60 line because that is the chromium revision (1223) this
  * machine already has cached; a minor bump wants a new browser download.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -46,7 +50,7 @@ if (!process.features.typescript) {
 }
 
 const { parseDraft } = await import('../lib/draftParser.ts');
-const { slidesFromOption, slidesHtml, parseThemeTokens, FALLBACK_TOKENS, PAGE_W, PAGE_H, MIN_SLIDES } =
+const { slidesFromOption, slidesHtml, parseThemeTokens, FALLBACK_TOKENS, PAGE_W, PAGE_H, MIN_SLIDES, slidePngName, staleSlidePngs } =
   await import('../lib/carousel.ts');
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -113,9 +117,11 @@ async function main() {
     /* no lock: nothing is rendering */
   }
 
-  const draftFile = join(draftsDir, `${draftId}.md`);
-  if (!existsSync(draftFile)) {
-    console.error(`no draft at ${draftFile}`);
+  // A LinkedIn draft (the drafts root) first; else the main project's Instagram draft of that id, so the
+  // slides of an Instagram queue item's option can be built (its draft id is the one in the queue).
+  const draftFile = [join(draftsDir, `${draftId}.md`), join(draftsDir, 'instagram', `${draftId}.md`)].find((f) => existsSync(f));
+  if (!draftFile) {
+    console.error(`no draft at ${join(draftsDir, `${draftId}.md`)} nor ${join(draftsDir, 'instagram', `${draftId}.md`)}`);
     return 1;
   }
   const draft = parseDraft(readFileSync(draftFile, 'utf8'));
@@ -177,6 +183,7 @@ async function main() {
 
   const dest = join(outDir, `${draftId}-o${option}.pdf`);
   const tmp = `${dest}.tmp`;
+  let pngs = [];
   let browser;
   try {
     browser = await chromium.launch({ headless: true });
@@ -185,7 +192,8 @@ async function main() {
     return 2;
   }
   try {
-    const page = await browser.newPage();
+    // The viewport is one slide at scale 1, so each slide's picture below is 1080x1350.
+    const page = await browser.newPage({ viewport: { width: PAGE_W, height: PAGE_H }, deviceScaleFactor: 1 });
     await page.goto(pathToFileURL(htmlFile).href, { waitUntil: 'load', timeout: 30_000 });
     // Fonts resolve locally (no webfont is fetched), but a page.pdf() fired before they are
     // ready lays the text out on the fallback metrics and every size bucket becomes a guess.
@@ -204,6 +212,9 @@ async function main() {
       height: `${PAGE_H}px`,
       printBackground: true,
     });
+    // Each slide as a PNG, from the same page (one .slide is one PDF page): an Instagram carousel's images.
+    pngs = [];
+    for (const slide of await page.locator('.slide').all()) pngs.push(await slide.screenshot({ type: 'png' }));
   } catch (e) {
     // Never leave a half-written .tmp behind, and never surface this as an unhandled rejection:
     // the message is the only diagnosis the user gets.
@@ -215,7 +226,18 @@ async function main() {
   }
   renameSync(tmp, dest);
 
+  // <draftId>-o<N>-<k>.png, k = 1..pages, each written whole (tmp then rename); then this option's PNGs past
+  // the new count (an option edited down) are removed. The name test is anchored on -o<N>-<digits>.png, so
+  // another option of the same draft is never touched.
+  pngs.forEach((buf, k) => {
+    const f = join(outDir, slidePngName(draftId, option, k + 1));
+    writeFileSync(`${f}.tmp`, buf);
+    renameSync(`${f}.tmp`, f);
+  });
+  for (const name of staleSlidePngs(readdirSync(outDir), draftId, option, pngs.length)) rmSync(join(outDir, name), { force: true });
+
   console.log(`wrote ${dest} - ${slides.length} slides at ${PAGE_W}x${PAGE_H}`);
+  console.log(`and one PNG per slide beside it: ${draftId}-o${option}-1.png to -${pngs.length}.png`);
   if (dropped) console.log(`note: ${dropped} paragraph(s) past the slide cap were left out`);
   console.log(`source: ${htmlFile}`);
   return 0;

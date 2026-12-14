@@ -98,7 +98,11 @@ cd app && npm run carousel -- 2026-09-06_145923 1   # <draft id> <option number>
 ```
 
 It writes `<drafts dir>/.visuals/<draft id>-o<N>.pdf` at 1080x1350 per page, and the card in the
-app then offers a **Carousel PDF** link next to the image. Slides come from the paragraphs of the
+app then offers a **Carousel PDF** link next to the image. Beside the PDF it also writes each slide as a
+1080x1350 PNG, `<draft id>-o<N>-1.png` to `-<pages>.png`, from the same render (a rebuild with fewer
+slides removes the extra PNGs of that option, never another option's): an Instagram post takes them as a
+carousel (see Instagram, "Slides as a carousel"). The draft id can be a LinkedIn draft's or, when there
+is none of that id, an Instagram draft's of the main project (`<drafts dir>/instagram/<draft id>.md`). Slides come from the paragraphs of the
 post, the closing slide carries the same link the option already puts in its first comment, and
 every word is real text in the PDF, never baked into the picture. Needs Node 22.18+ and the
 chromium Playwright installs (`npx playwright install chromium` if it is missing). Do not run it
@@ -641,13 +645,38 @@ from the board as they are. Meta's specs: images JPEG, 8 MB, 4:5 to 1.91:1, scal
   than 1440 px goes online as it is. The 8 MB check is on that final JPEG. A JPEG address you wrote
   yourself (below) is never fetched or changed.
 
+  **A carousel of local images** goes online the same way. When the post's file is a list of up to 20
+  entries (2 or more make a carousel, one is posted as a single image), each either a public JPEG address or an absolute path to a local image (same formats as above),
+  **Approve** converts and uploads each local entry as `shippost/<project id>/<post id>-<n>.jpg`, n being its
+  position in the list from 1, keeps each address as it is (never fetched), and writes the list back in the
+  same order, so the slot posts it as a carousel. If any entry fails (a file that does not exist, one `sips`
+  cannot read, an upload the bucket refuses), the whole approval is refused with that entry's file name, and
+  the post stays queued and unapproved. With no bucket set, a list holding a local file is refused at
+  approval as before. Meta (developers.facebook.com/docs/instagram-platform/content-publishing/, read
+  2026-12-14): "Carousel images are all cropped based on the first image in the carousel, with the default
+  being a 1:1 aspect ratio." shippost converts each entry exactly as a single image (white bars only for an
+  image outside 4:5 to 1.91:1) and does not pad them to one shared ratio, so put first the image whose shape
+  the others should follow, or use images of one shape. The slides below are all one shape, 4:5. That
+  Instagram then keeps them at 4:5 rather than its 1:1 default is not written on that page: assumed until
+  a real carousel of slides has been checked on the account.
+
+  **Slides as a carousel.** When `npm run carousel -- <draft id> <N>` (see Carousels) has built the slides
+  of an Instagram option, its post in the Instagram queue shows **Use the slides as a carousel** (only when 2
+  to 20 slide PNGs exist). The click makes those PNGs, in slide order, the post's file, replacing any earlier
+  one (an approved post goes back to not approved); nothing is converted or sent then. **Approve** then puts
+  them online as above. The paths are built by the app from the post's own draft and option, never sent by
+  the page. The slides carry the option's text as it was when they were built: after editing the option,
+  build them again before using them. The slides of every project are looked up in `<drafts dir>/.visuals/`
+  by the post's draft id; `npm run carousel` builds them from the main project's drafts only.
+
   **Check it once** after setting the bucket: `node app/scripts/ig-image.mjs --check` converts and
   uploads a tiny test image as `shippost/_check/check.jpg`, reads it back from its public address with no
   credentials (as Instagram does), and prints `ok` (exit 0), or what failed (exit 1; exit 2 when no
   bucket is set).
 - **By hand, with no host:** write the image's address into the post's queue file
   (`<draftsDir>/instagram/.queue/<id>.json`, or the project's `brands/<id>/instagram/.queue/`), as
-  `"asset": "https://.../photo.jpg"` or a list for a carousel.
+  `"asset": "https://.../photo.jpg"` or a list for a carousel (with a bucket set, the list may also hold
+  local image paths, put online at approval as above).
 
 Each run, in order: read the day's quota (`GET /{ig-user-id}/content_publishing_limit`; when
 `quota_usage` has reached `config.quota_total` nothing is sent and the post stays queued), create the

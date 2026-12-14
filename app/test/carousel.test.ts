@@ -219,3 +219,30 @@ describe("MIN_SLIDES", () => {
     expect(slides.length).toBeLessThan(MIN_SLIDES);
   });
 });
+
+describe("slide PNGs (an Instagram carousel's images)", () => {
+  it("names slide k of an option beside its PDF", async () => {
+    const { slidePngName } = await import("@/lib/carousel");
+    expect(slidePngName("2026-12-10_120000", 2, 1)).toBe("2026-12-10_120000-o2-1.png");
+    expect(slidePngName("2026-12-10_acme-launch", 12, 10)).toBe("2026-12-10_acme-launch-o12-10.png");
+  });
+
+  it("a shorter rebuild removes only this option's PNGs past the new count", async () => {
+    const { staleSlidePngs } = await import("@/lib/carousel");
+    const names = [
+      ...[1, 2, 3, 4, 5, 6].map((k) => `2026-12-10_120000-o1-${k}.png`),
+      "2026-12-10_120000-o1.pdf",
+      "2026-12-10_120000-o1.png",
+      "2026-12-10_120000-o1.slides.html",
+      "2026-12-10_120000-o12-5.png",
+      "2026-12-10_120000-o2-6.png",
+      "2026-12-10_1200001-o1-6.png",
+      "x2026-12-10_120000-o1-6.png",
+      "2026-12-10_120000-o1-6.png.tmp",
+      "2026-12-11_120000-o1-6.png",
+    ];
+    expect(staleSlidePngs(names, "2026-12-10_120000", 1, 3)).toEqual(["2026-12-10_120000-o1-4.png", "2026-12-10_120000-o1-5.png", "2026-12-10_120000-o1-6.png"]);
+    expect(staleSlidePngs(names, "2026-12-10_120000", 1, 6)).toEqual([]);
+    expect(staleSlidePngs(names, "2026-12-10_120000", 12, 4)).toEqual(["2026-12-10_120000-o12-5.png"]);
+  });
+});
