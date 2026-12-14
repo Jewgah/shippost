@@ -77,6 +77,14 @@ const listed = async (id: string, headers: Record<string, string> = {}) => {
   const j = await (await GET(new Request("http://localhost/api/queue?channel=instagram", { headers }))).json();
   return j.items.find((i: { id: string }) => i.id === id);
 };
+/** The post's own local file, outside the queue's folders. Not an image: the sips stub never reads it. */
+function ownFile(name: string) {
+  const f = path.join(tmp, "own", name);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, "img");
+  return f;
+}
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const sipsRuns = () => (fs.existsSync(sipsLog) ? fs.readFileSync(sipsLog, "utf8").trim().split("\n").filter(Boolean) : []);
 const secrets = () => [ADC.client_secret, ADC.refresh_token, ACCESS];
 const tokenOf = (url: string) => new URL(url).searchParams.get("token") ?? "";
@@ -119,6 +127,7 @@ beforeEach(() => {
   writeConfig(BUCKET);
   fs.rmSync(path.join(tmp, "instagram"), { recursive: true, force: true });
   fs.rmSync(path.join(tmp, "brands"), { recursive: true, force: true });
+  fs.rmSync(path.join(tmp, "own"), { recursive: true, force: true });
   fs.rmSync(sipsLog, { force: true });
   delete process.env.SIPS_FAIL;
   delete process.env.SIPS_BIG;
@@ -303,7 +312,110 @@ describe("Instagram approval with an image bucket set", () => {
   });
 });
 
+// SP-IGFMT: the post's own .webp, .heic or .heif file goes through the same sips path as a .png.
+describe("Instagram approval of an own .webp, .heic or .heif file, with an image bucket set", () => {
+  it("lists it as media and converts the post's own file with sips once, even with a .png candidate, for the main project and another one", async () => {
+    const cases = [
+      { name: "IMG_0042.HEIC", id: "igf-1", brand: undefined, project: "main" },
+      { name: "Holiday Shot.WebP", id: "igf-2", brand: ACME, project: ACME },
+      { name: "burst.HeIf", id: "igf-3", brand: undefined, project: "main" },
+      { name: "snap.webp", id: "igf-4", brand: ACME, project: ACME },
+      { name: "photo.heic", id: "igf-5", brand: undefined, project: "main" },
+    ];
+    for (const c of cases) {
+      fs.rmSync(sipsLog, { force: true });
+      calls = [];
+      const own = ownFile(c.name);
+      candidate(c.id, 1, c.brand);
+      writeIg(c.id, { asset: own }, c.brand);
+      const headers = c.brand ? cookie : {};
+      expect((await listed(c.id, headers)).media, c.name).toBe(true);
+      expect(calls).toHaveLength(0);
+
+      const res = await approve(c.id, headers);
+      expect(res.status, c.name).toBe(200);
+      expect(sipsRuns(), c.name).toHaveLength(1);
+      expect(sipsRuns()[0]).toMatch(new RegExp(`^-s format jpeg ${esc(own)} --out \\S+\\.jpg$`));
+
+      expect(calls.map((x) => new URL(x.url).hostname)).toEqual(["oauth2.googleapis.com", "storage.googleapis.com"]);
+      const text = Buffer.from(calls[1].init.body as Uint8Array).toString("latin1");
+      const item = readIg(c.id, c.brand);
+      const meta = JSON.parse(/application\/json; charset=UTF-8\r\n\r\n(.*?)\r\n--/s.exec(text)![1]);
+      expect(meta).toEqual({ name: `shippost/${c.project}/${c.id}.jpg`, contentType: "image/jpeg", metadata: { firebaseStorageDownloadTokens: tokenOf(item.asset) } });
+      expect(text).toContain("Content-Type: image/jpeg\r\n\r\n\xff\xd8\xff\xe0ACME\r\n--");
+
+      expect(item).toMatchObject({ status: "queued", approved: true });
+      expect(PUBLIC_RE.exec(item.asset)?.slice(1, 3), c.name).toEqual([c.project, c.id]);
+    }
+  });
+
+  it("a file sips cannot read refuses the approval with its name and sips' error, sends nothing, and goes through once sips reads it", async () => {
+    for (const [name, id] of [
+      ["Broken Pic.webp", "igf-6"],
+      ["IMG_0007.HEIC", "igf-7"],
+    ]) {
+      calls = [];
+      const own = ownFile(name);
+      writeIg(id, { asset: own });
+      process.env.SIPS_FAIL = "1";
+      const res = await approve(id);
+      expect(res.status, name).toBe(502);
+      const { error } = await res.json();
+      expect(error).toContain(`could not be converted to JPEG (${name}: Error: Cannot extract image from file.)`);
+      expect(error).toMatch(/not approved/);
+      expect(calls).toHaveLength(0);
+      const before = readIg(id);
+      expect(before.status).toBe("queued");
+      expect(before.approved).toBeUndefined();
+      expect(before.asset).toBe(own);
+
+      delete process.env.SIPS_FAIL;
+      expect((await approve(id)).status, name).toBe(200);
+      expect(readIg(id).approved).toBe(true);
+      expect(readIg(id).asset).toMatch(PUBLIC_RE);
+    }
+  });
+
+  it("an own path that does not exist, or an own .gif, is never media, and its approval is refused with no conversion, no request and no fallback to a candidate", async () => {
+    const { mediaProblem } = await import("@/lib/channelRules");
+    const gif = ownFile("anim.gif");
+    const assets = [path.join(tmp, "missing", "IMG_0042.HEIC"), path.join(tmp, "missing", "Holiday Shot.WebP"), path.join(tmp, "missing", "burst.heif"), gif];
+    for (const [n, asset] of assets.entries()) {
+      const id = `igf-m${n}`;
+      candidate(id);
+      writeIg(id, { asset });
+      expect((await listed(id)).media, asset).toBe(false);
+      const res = await approve(id);
+      expect(res.status, asset).toBe(400);
+      expect((await res.json()).error).toBe(mediaProblem("instagram", false));
+      const item = readIg(id);
+      expect(item.approved).toBeUndefined();
+      expect(item.asset).toBe(asset);
+    }
+    expect(sipsRuns()).toHaveLength(0);
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe("Instagram approval with no image bucket", () => {
+  it("an own local .webp, .HEIC or .heif is not media and is refused word for word, with no conversion and no request", async () => {
+    const { mediaProblem } = await import("@/lib/channelRules");
+    for (const cfg of [undefined, "", "  "]) {
+      writeConfig(cfg);
+      for (const [n, name] of ["Holiday Shot.webp", "IMG_0042.HEIC", "burst.heif"].entries()) {
+        const id = `igf-n${n}`;
+        writeIg(id, { asset: ownFile(name) });
+        expect((await listed(id)).media, `${name} ${String(cfg)}`).toBe(false);
+        const res = await approve(id);
+        expect(res.status).toBe(400);
+        expect((await res.json()).error).toBe(mediaProblem("instagram", false));
+        expect(readIg(id).approved).toBeUndefined();
+      }
+    }
+    expect(sipsRuns()).toHaveLength(0);
+    expect(calls).toHaveLength(0);
+  });
+
   it("is today's refusal, word for word, with no conversion and no request", async () => {
     const { mediaProblem } = await import("@/lib/channelRules");
     for (const cfg of [undefined, "", "  "]) {

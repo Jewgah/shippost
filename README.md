@@ -615,8 +615,9 @@ from the board as they are. Meta's specs: images JPEG, 8 MB, 4:5 to 1.91:1; Reel
   "instagram": { "imageBucket": "<your-bucket-name>" }
   ```
 
-  Then **Approve** on an Instagram post whose image is local (the post's own `.png`, `.jpg` or `.jpeg`
-  file, else its first candidate image) converts it to JPEG with macOS `sips`, uploads it to that bucket as
+  Then **Approve** on an Instagram post whose image is local (the post's own file, an absolute path that
+  exists, ending in `.png`, `.jpg`, `.jpeg`, `.webp`, `.heic` or `.heif` in any letter case, else its first
+  candidate image) converts it to JPEG with macOS `sips`, uploads it to that bucket as
   `shippost/<project id>/<post id>.jpg` with a Firebase download token, and writes its public address
   (`https://firebasestorage.googleapis.com/v0/b/<bucket>/o/<path>?alt=media&token=<token>`) as the post's
   file, so the Tue + Thu slot posts it with no hand step. Anyone holding that address can read the image
@@ -625,8 +626,9 @@ from the board as they are. Meta's specs: images JPEG, 8 MB, 4:5 to 1.91:1; Reel
   `gcloud auth application-default login` once with an account that can write to the bucket (shippost
   reads `~/.config/gcloud/application_default_credentials.json`, a signed-in user's, and exchanges its
   refresh token at Google's token endpoint). No token is printed, logged or put in an error. When the
-  conversion or the upload fails, the approval is refused with what failed, and the post stays queued
-  and unapproved. With no bucket set, a local image is refused at approval as before.
+  conversion or the upload fails, the approval is refused with what failed (for a file `sips` cannot read,
+  the file's name and `sips`' error), and the post stays queued and unapproved. With no bucket set, a
+  local image is refused at approval as before.
 
   **Check it once** after setting the bucket: `node app/scripts/ig-image.mjs --check` converts and
   uploads a tiny test image as `shippost/_check/check.jpg`, reads it back from its public address with no

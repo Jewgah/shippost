@@ -5,8 +5,8 @@
  *
  * POST /api/queue {channel: "instagram", action: "approve"} calls hostImage when config.json
  * `instagram.imageBucket` names a Cloud Storage bucket (the default Firebase Storage bucket of one of
- * your Google Cloud projects) and the post's only image is local: its own .png/.jpg/.jpeg file, else
- * its first candidate image. Then:
+ * your Google Cloud projects) and the post's only image is local: its own .png/.jpg/.jpeg/.webp/.heic/.heif
+ * file (any letter case), else its first candidate image. Then:
  *  1. macOS `sips -s format jpeg <image> --out <tmp>/image.jpg` converts it;
  *  2. the Application Default Credentials file (~/.config/gcloud/application_default_credentials.json,
  *     written by `gcloud auth application-default login`, type authorized_user) gives a refresh token,
@@ -36,6 +36,9 @@
  *  - developers.google.com/identity/protocols/oauth2/native-app, refreshing an access token: POST
  *    https://oauth2.googleapis.com/token, application/x-www-form-urlencoded, client_id, client_secret,
  *    refresh_token, grant_type=refresh_token, answering access_token.
+ *  - `sips --formats` on macOS 27.0.1: webp (read), heic (read and write), heif (read); a real HEIC and a
+ *    lossy and a lossless WebP converted to JPEG at their own size; an unreadable file exits 13 with
+ *    "Error: Cannot extract image from file." as its first stderr line.
  * The public address and the metadata key are Firebase's own code (its JS SDK builds
  * /v0/b/<bucket>/o/<encoded path>?alt=media&token=<token>, its Storage emulator reads
  * firebaseStorageDownloadTokens); no Firebase page we could read documents them: ASSUMED until --check passes.

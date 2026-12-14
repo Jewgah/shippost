@@ -216,10 +216,13 @@ function add(b: Record<string, unknown>, c: QueueOnlyChannel, brand?: string) {
   return NextResponse.json({ ok: true, item });
 }
 
-/** The local image Instagram approval puts online: the item's own .png/.jpg/.jpeg file, else its first candidate image (1 to 3). */
+// The local formats macOS sips converts to JPEG for Instagram (`sips --formats` reads webp, heic and heif), any letter case.
+const LOCAL_IMAGE_RE = /\.(png|jpe?g|webp|heic|heif)$/i;
+
+/** The local image Instagram approval puts online: the item's own existing .png/.jpg/.jpeg/.webp/.heic/.heif file, else its first candidate image (1 to 3). */
 function localImageOf(item: QueueItem, brand?: string): string | null {
   const a = item.asset;
-  if (hasAsset(a)) return typeof a === "string" && path.isAbsolute(a) && /\.(png|jpe?g)$/i.test(a) && fs.existsSync(a) ? a : null;
+  if (hasAsset(a)) return typeof a === "string" && path.isAbsolute(a) && LOCAL_IMAGE_RE.test(a) && fs.existsSync(a) ? a : null;
   const v = imagesFor(item.id, "instagram", brand).find((n) => n !== VIDEO && n !== ATTACHED);
   return v === undefined ? null : variantImagePath(item.id, v, "instagram", brand);
 }
