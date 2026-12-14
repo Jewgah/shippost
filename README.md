@@ -603,7 +603,7 @@ What goes out, decided by the post's file (the `asset` of its queue item):
 must be hosted on a publicly accessible server". Instagram fetches the image itself; the poster never
 uploads one. A local image (the queue's candidate images included), a `.png` address, or a local file
 inside a list is refused before anything is sent, and the post stays queued with that message. Reels work
-from the board as they are. Meta's specs: images JPEG, 8 MB, 4:5 to 1.91:1; Reels mp4 or mov, 3 seconds to
+from the board as they are. Meta's specs: images JPEG, 8 MB, 4:5 to 1.91:1, scaled by Instagram to 1440 px wide at most; Reels mp4 or mov, 3 seconds to
 15 minutes, 300 MB (shippost's own `_Video:_` cap is 200 MB). Two ways to give an image its address:
 
 - **An image host (optional, set once per machine).** Set `instagram.imageBucket` in `config.json`
@@ -617,18 +617,29 @@ from the board as they are. Meta's specs: images JPEG, 8 MB, 4:5 to 1.91:1; Reel
 
   Then **Approve** on an Instagram post whose image is local (the post's own file, an absolute path that
   exists, ending in `.png`, `.jpg`, `.jpeg`, `.webp`, `.heic` or `.heif` in any letter case, else its first
-  candidate image) converts it to JPEG with macOS `sips`, uploads it to that bucket as
+  candidate image) converts it to JPEG with macOS `sips` (see "Out-of-range images" below), uploads it to that bucket as
   `shippost/<project id>/<post id>.jpg` with a Firebase download token, and writes its public address
   (`https://firebasestorage.googleapis.com/v0/b/<bucket>/o/<path>?alt=media&token=<token>`) as the post's
   file, so the Tue + Thu slot posts it with no hand step. Anyone holding that address can read the image
   (that is what makes it public for Instagram); a post that already has its address is not uploaded
-  again, and a JPEG over Instagram's 8 MB is refused before the upload. The upload signs in with your Application Default Credentials: run
+  again, and a JPEG still over Instagram's 8 MB once padded and scaled is refused before the upload. The upload signs in with your Application Default Credentials: run
   `gcloud auth application-default login` once with an account that can write to the bucket (shippost
   reads `~/.config/gcloud/application_default_credentials.json`, a signed-in user's, and exchanges its
   refresh token at Google's token endpoint). No token is printed, logged or put in an error. When the
   conversion or the upload fails, the approval is refused with what failed (for a file `sips` cannot read,
   the file's name and `sips`' error), and the post stays queued and unapproved. With no bucket set, a
   local image is refused at approval as before.
+
+  **Out-of-range images** are fixed at approval instead of refused when the slot posts them. An image
+  taller than 4:5 gets white bars left and right, and one wider than 1.91:1 gets white bars top and
+  bottom, just enough to reach that bound. Nothing is cropped. An image whose width would pass 1440 px
+  (Meta's maximum width) is first scaled down, keeping its ratio: to 1440 px wide, or to 1800 px high
+  when it is taller than 4:5 (so it is 1440x1800 once padded). A full-size phone photo goes online at
+  1440 px wide instead of being refused for its size. A camera photo is judged the way it is shown:
+  a portrait shot stored sideways with a rotation tag counts as portrait, and its JPEG is stored upright.
+  An image already inside the range and no wider
+  than 1440 px goes online as it is. The 8 MB check is on that final JPEG. A JPEG address you wrote
+  yourself (below) is never fetched or changed.
 
   **Check it once** after setting the bucket: `node app/scripts/ig-image.mjs --check` converts and
   uploads a tiny test image as `shippost/_check/check.jpg`, reads it back from its public address with no

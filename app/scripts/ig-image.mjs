@@ -7,7 +7,11 @@
  * `instagram.imageBucket` names a Cloud Storage bucket (the default Firebase Storage bucket of one of
  * your Google Cloud projects) and the post's only image is local: its own .png/.jpg/.jpeg/.webp/.heic/.heif
  * file (any letter case), else its first candidate image. Then:
- *  1. macOS `sips -s format jpeg <image> --out <tmp>/image.jpg` converts it;
+ *  1. macOS `sips -s format jpeg <image> --out <tmp>/image.jpg` converts it; an image outside Instagram's
+ *     4:5 to 1.91:1 is converted again from the original, padded with white to that bound (left and right
+ *     when taller, top and bottom when wider, never cropped), and one whose width would pass 1440 px is
+ *     scaled down first, keeping its ratio (a camera photo is judged as shown, its EXIF rotation applied,
+ *     and that JPEG is stored upright); the 8 MB check is on that final JPEG;
  *  2. the Application Default Credentials file (~/.config/gcloud/application_default_credentials.json,
  *     written by `gcloud auth application-default login`, type authorized_user) gives a refresh token,
  *     exchanged for an access token at Google's token endpoint;
@@ -58,7 +62,14 @@ const ADC_HELP = 'run `gcloud auth application-default login` (it writes ~/.conf
 const BUCKET_RE = /^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/;
 const SEGMENT_RE = /^[A-Za-z0-9_-]{1,120}$/;
 // Meta, ig-user/media reference (read 2026-12-14): "File size: 8 MB maximum." Counted as 8,000,000 bytes, the lower reading.
+// Checked on the JPEG that goes online, after the pad and the scale below.
 const IG_JPEG_MAX = 8_000_000;
+// Meta, IG User Media reference, Image Specifications
+// (developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media, read 2026-12-14):
+// "Aspect ratio: Must be within a 4:5 to 1.91:1 range" and "Maximum width: 1440 (will be scaled down to the
+// maximum if necessary)". 1800 is 1440 at 4:5, the tallest image at that width.
+const IG_MAX_WIDTH = 1440;
+const IG_MAX_HEIGHT = 1800;
 // A 1x1 PNG: --check converts it like a post's image, so the whole chain is checked.
 const CHECK_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
@@ -66,13 +77,88 @@ const run = promisify(execFile);
 const expandTilde = (p) => (p === '~' ? homedir() : p.startsWith('~/') ? join(homedir(), p.slice(2)) : p);
 const isJpeg = (buf) => buf.length > 2 && buf[0] === 0xff && buf[1] === 0xd8;
 
-/** The image as JPEG bytes, through macOS sips. Throws with what failed. */
+/**
+ * The EXIF Orientation (tag 0x0112 of IFD0) in the APP1 payload buf[start, end): its value and where to write
+ * a new one, or null when there is none.
+ */
+function exifOrientation(buf, start, end) {
+  if (end > buf.length || end - start < 14 || buf.toString('latin1', start, start + 6) !== 'Exif\0\0') return null;
+  const t = start + 6;
+  const le = buf.toString('latin1', t, t + 2) === 'II';
+  const u16 = (o) => (le ? buf.readUInt16LE(o) : buf.readUInt16BE(o));
+  const ifd = t + (le ? buf.readUInt32LE(t + 4) : buf.readUInt32BE(t + 4));
+  if (ifd + 2 > end) return null;
+  for (let k = 0, n = u16(ifd); k < n && ifd + 14 + k * 12 <= end; k++) {
+    const e = ifd + 2 + k * 12;
+    if (u16(e) === 0x0112) return { value: u16(e + 8), reset: (b) => (le ? b.writeUInt16LE(1, e + 8) : b.writeUInt16BE(1, e + 8)) };
+  }
+  return null;
+}
+
+/**
+ * A JPEG's stored width and height (its first SOFn frame header) and its EXIF orientation (null when none),
+ * or null when it has no frame header.
+ */
+function jpegInfo(buf) {
+  let i = 2;
+  let orientation = null;
+  while (i + 9 <= buf.length && buf[i] === 0xff) {
+    const m = buf[i + 1];
+    if (m === 0xff) i += 1;
+    else if (m === 0x01 || (m >= 0xd0 && m <= 0xd8)) i += 2;
+    else if (m === 0xd9 || m === 0xda) return null;
+    else if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+      const height = buf.readUInt16BE(i + 5);
+      const width = buf.readUInt16BE(i + 7);
+      return width && height ? { width, height, orientation } : null;
+    } else {
+      const len = buf.readUInt16BE(i + 2);
+      if (m === 0xe1 && !orientation) orientation = exifOrientation(buf, i + 4, i + 2 + len);
+      i += 2 + len;
+    }
+  }
+  return null;
+}
+
+// A camera stores a portrait photo as a landscape grid with EXIF Orientation 6 (or 8, or 3 upside down), and
+// sips keeps that grid and that tag when it converts or rotates (checked on macOS 27.0.1, 2026-12-14). The
+// ratio is judged on the picture as shown; when the image is converted again, sips turns the grid upright
+// (-r) and the tag is set back to 1, so the JPEG is right whether or not Instagram reads the tag. A mirrored orientation (2, 4, 5, 7, which cameras do not write) is left as today.
+const ROTATE = { 1: null, 3: '180', 6: '90', 8: '270' };
+
+/**
+ * The sips arguments that bring a width x height image inside Instagram's 4:5 to 1.91:1 and 1440 px width,
+ * none when it already is. Taller than 4:5: white left and right up to 4:5; wider than 1.91:1: white top and
+ * bottom up to 1.91:1; never a crop. An image whose width, once padded, would pass 1440 is scaled first,
+ * keeping its ratio: to 1440 wide, or to 1800 high (1440 wide at 4:5) when it is taller than 4:5.
+ * Measured with sips on macOS 27.0.1 (2026-12-14): it resamples before it pads whatever the argument order;
+ * a pad smaller than the image crops it, so every pad here is at least the (scaled) size; its own
+ * --resampleWidth/--resampleHeight round either way (480.64 gave 480, 481.44 gave 481), so the scaled size is
+ * ours, given to -z (its ratio is off by under half a pixel).
+ */
+function fitArgs(width, height) {
+  let [w, h] = [width, height];
+  const args = [];
+  const tall = 5 * w < 4 * h;
+  if ((tall ? Math.ceil((4 * h) / 5) : w) > IG_MAX_WIDTH) {
+    [w, h] = tall ? [Math.max(1, Math.round((w * IG_MAX_HEIGHT) / h)), IG_MAX_HEIGHT] : [IG_MAX_WIDTH, Math.max(1, Math.round((h * IG_MAX_WIDTH) / w))];
+    args.push('-z', String(h), String(w));
+  }
+  if (5 * w < 4 * h) args.push('--padToHeightWidth', String(h), String(Math.ceil((4 * h) / 5)), '--padColor', 'FFFFFF');
+  else if (100 * w > 191 * h) args.push('--padToHeightWidth', String(Math.ceil((100 * w) / 191)), String(w), '--padColor', 'FFFFFF');
+  return args;
+}
+
+/**
+ * The image as JPEG bytes, through macOS sips: converted at its own size, then, when that JPEG as shown (its
+ * EXIF rotation applied) is outside Instagram's ratio or width (fitArgs), converted again from the original,
+ * turned upright, scaled and padded, so the image is encoded once. Throws with what failed.
+ */
 async function toJpeg(file) {
   const dir = mkdtempSync(join(tmpdir(), 'shippost-ig-'));
-  try {
-    const out = join(dir, 'image.jpg');
+  const sips = async (args, out) => {
     try {
-      await run('sips', ['-s', 'format', 'jpeg', file, '--out', out], { timeout: 60_000 });
+      await run('sips', ['-s', 'format', 'jpeg', ...args, file, '--out', out], { timeout: 60_000 });
     } catch (e) {
       const why = e?.code === 'ENOENT' ? 'sips was not found: the conversion needs macOS' : String(e?.stderr || e?.message || e).trim().split('\n')[0];
       throw new Error(`the image could not be converted to JPEG (${basename(file)}: ${why.slice(0, 200)})`);
@@ -85,6 +171,21 @@ async function toJpeg(file) {
     }
     if (!isJpeg(buf)) throw new Error(`the image could not be converted to JPEG (${basename(file)}: sips wrote no JPEG)`);
     return buf;
+  };
+  try {
+    const buf = await sips([], join(dir, 'image.jpg'));
+    const info = jpegInfo(buf);
+    const turn = ROTATE[info?.orientation?.value ?? 1];
+    if (!info || turn === undefined) return buf;
+    const quarter = turn === '90' || turn === '270';
+    const fit = quarter ? fitArgs(info.height, info.width) : fitArgs(info.width, info.height);
+    if (!fit.length) return buf;
+    // sips scales the stored grid, then turns it, then pads (macOS 27.0.1, 2026-12-14: a stored 400x300 tagged 6
+    // with `-r 90 -z 150 200` came out an upright 150x200): the -z size is given as stored, the pad as shown.
+    if (quarter && fit[0] === '-z') [fit[1], fit[2]] = [fit[2], fit[1]];
+    const out = await sips([...(turn ? ['-r', turn] : []), ...fit], join(dir, 'fit.jpg'));
+    if (turn) jpegInfo(out)?.orientation?.reset(out);
+    return out;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
