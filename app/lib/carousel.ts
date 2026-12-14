@@ -229,6 +229,11 @@ export interface DeckMeta {
   brandName: string;
   authorName: string;
   topic: string;
+  /**
+   * Set on another project's deck only (its registry site, possibly empty). The closing slide then signs
+   * with `brandName`, never `authorName`, and a closing with no text reads "More at <site host>".
+   */
+  project?: { siteUrl?: string };
   /** A `data:image/png;base64,…` URI for slide 1's background, when a hero has been rendered. */
   heroDataUri?: string;
 }
@@ -272,10 +277,20 @@ function slideHtml(s: Slide, i: number, total: number, meta: DeckMeta): string {
   if (s.kind === "bullets") {
     main = `<ul class="bul">${(s.bullets ?? []).map((b) => `<li>${rich(b)}</li>`).join("")}</ul>`;
   } else if (s.kind === "cta") {
+    let line = s.text ? rich(s.text) : "More of what I build";
+    let url = s.url ? s.url.replace(/^https?:\/\//, "") : "";
+    if (meta.project) {
+      const site = (meta.project.siteUrl ?? "").trim().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+      if (!s.text) {
+        line = site ? `More at ${esc(site)}` : `More from ${esc(meta.brandName)}`;
+        // The host shows once: a link that repeats it is dropped, and with no site there is no link at all.
+        if (!site || url.replace(/\/+$/, "").toLowerCase() === site.toLowerCase()) url = "";
+      }
+    }
     main = `<div class="ctaBlock">
 <div class="ctaEyebrow">${esc(meta.brandName)}</div>
-<p class="ctaLine">${s.text ? rich(s.text) : "More of what I build"}</p>
-${s.url ? `<p class="ctaUrl">${esc(s.url.replace(/^https?:\/\//, ""))}</p>` : ""}
+<p class="ctaLine">${line}</p>
+${url ? `<p class="ctaUrl">${esc(url)}</p>` : ""}
 </div>`;
   } else {
     // Size from the character count: print crops in silence, so a long paragraph steps down a
@@ -284,7 +299,7 @@ ${s.url ? `<p class="ctaUrl">${esc(s.url.replace(/^https?:\/\//, ""))}</p>` : ""
     main = `<p class="txt" style="font-size:${px}px">${rich(s.text)}</p>`;
   }
 
-  const foot = `<div class="foot">${esc(s.kind === "cta" ? meta.authorName : meta.brandName)}</div>`;
+  const foot = `<div class="foot">${esc(s.kind === "cta" && !meta.project ? meta.authorName : meta.brandName)}</div>`;
   return `<section class="slide ${s.kind}${withHero ? " withHero" : ""}">${hero}${kicker}${rule}${main}${foot}${counter}</section>`;
 }
 

@@ -295,9 +295,11 @@ describe.skipIf(!CHROMIUM)("npm run carousel --project builds with the project's
       const kidsHtml = html(visuals(KIDS));
       expect(kidsHtml, "its registry name").toContain(KIDS_REG.name);
       expect(kidsHtml, "its own draft's text").toContain("Kids club paragraph");
-      expect(kidsHtml, "client-outcome with no link in the first comment: the closing link is its registry site").toContain(
-        `<p class="ctaUrl">${KIDS_REG.site.replace(/^https?:\/\//, "")}</p>`
+      expect(kidsHtml, "no first-comment text: the closing line is More at its registry site host, shown once").toContain(
+        `More at ${KIDS_REG.site.replace(/^https?:\/\//, "").replace(/\/+$/, "")}</p>`
       );
+      expect(kidsHtml, "no link line repeating that host").not.toContain('class="ctaUrl"');
+      expect(kidsHtml, "the author's name never signs a project's deck").not.toContain("Pat Writer");
       for (const f of forbidden) expect(kidsHtml, `acme-kids's slides never carry "${f}"`).not.toContain(f);
       const kidsPngs = pngs(visuals(KIDS));
       expect(kidsPngs.length, "hook, 3 points, the ask").toBe(5);

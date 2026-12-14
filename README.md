@@ -115,9 +115,11 @@ It reads ONLY that project's Instagram draft, `<drafts dir>/brands/<project id>/
 `brand.name` and its registry `siteUrl` as the closing link when the first comment has none (no landing link:
 a project with no `siteUrl` gets no link), and writes everything to its own
 `<drafts dir>/brands/<project id>/instagram/.visuals/`, where its queue finds them. Nothing of config.json
-`brand` (name, site, landing link, logo) is on those slides. What stays the same for every project: the
-author's name (config.json `author.name`) signs the closing slide, an option whose first comment has no text
-closes on "More of what I build", the colours follow config.json `app.theme`, and slide 1 has no image behind
+`brand` (name, site, landing link, logo) is on those slides. The closing slide is signed with the project's registry name (never config.json `author.name`) and, when the
+first comment has no text, closes on "More at <the project's site host>" (https:// and a trailing slash dropped;
+the link line under it is shown only when it is a different host), or on "More from <project name>" with no
+link when the project has no `siteUrl`; a first comment with text stays the closing line as written. What stays
+the same for every project: the colours follow config.json `app.theme`, and slide 1 has no image behind
 it (images are only rendered for the main project's drafts). It builds Instagram drafts only, never a
 project's LinkedIn draft. An id not in the registry, an invalid id or a draft missing from that project's
 folder stops with a message and writes nothing; so does an unknown flag (`--brand`, `--project=...`) on any

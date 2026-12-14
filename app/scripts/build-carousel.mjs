@@ -218,6 +218,7 @@ async function main() {
     brandName: project ? project.name : cfg?.brand?.name || '',
     authorName: cfg?.author?.name || '',
     topic: opt.topic || '',
+    ...(project ? { project: { siteUrl: project.siteUrl } } : {}),
     heroDataUri,
   });
 

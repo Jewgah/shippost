@@ -246,3 +246,51 @@ describe("slide PNGs (an Instagram carousel's images)", () => {
     expect(staleSlidePngs(names, "2026-12-10_120000", 12, 4)).toEqual(["2026-12-10_120000-o12-5.png"]);
   });
 });
+
+describe("slidesHtml closing slide of another project", () => {
+  const base = { tokens: FALLBACK_TOKENS, brandName: "Acme Kids", authorName: "Jane Author", topic: "t" };
+  const cta = (text: string, url: string | undefined, project?: { siteUrl?: string }) => {
+    const slides = [
+      { kind: "hook" as const, text: "Hook" },
+      { kind: "statement" as const, text: "Point" },
+      { kind: "cta" as const, text, url },
+    ];
+    const html = slidesHtml(slides, { ...base, ...(project ? { project } : {}) });
+    return html.slice(html.lastIndexOf('<section class="slide cta'));
+  };
+
+  it("signs with the project name and closes on More at <host>, host shown once", () => {
+    const h = cta("", "https://acme.test/", { siteUrl: "https://acme.test/" });
+    expect(h).toContain('<div class="foot">Acme Kids</div>');
+    expect(h).not.toContain("Jane Author");
+    expect(h).toContain("More at acme.test</p>");
+    expect(h).not.toContain("ctaUrl");
+  });
+
+  it("keeps a link to another host below More at <site host>", () => {
+    const h = cta("", "https://other.test", { siteUrl: "https://acme.test/" });
+    expect(h).toContain("More at acme.test</p>");
+    expect(h).toContain('<p class="ctaUrl">other.test</p>');
+  });
+
+  it("closes on More from <name> with no link when the project has no site", () => {
+    const h = cta("", undefined, {});
+    expect(h).toContain("More from Acme Kids</p>");
+    expect(h).not.toContain("ctaUrl");
+    expect(cta("", "https://other.test", {})).not.toContain("ctaUrl");
+  });
+
+  it("keeps the first-comment text as the closing line, with its link", () => {
+    const h = cta("Try it", "https://other.test", { siteUrl: "https://acme.test" });
+    expect(h).toContain("Try it</p>");
+    expect(h).toContain('<p class="ctaUrl">other.test</p>');
+    expect(h).not.toContain("More at");
+    expect(h).toContain('<div class="foot">Acme Kids</div>');
+  });
+
+  it("leaves the main deck unchanged: author on the closing foot, More of what I build", () => {
+    const h = cta("", undefined);
+    expect(h).toContain('<div class="foot">Jane Author</div>');
+    expect(h).toContain("More of what I build");
+  });
+});

@@ -2,6 +2,14 @@
 
 A running log of notable changes, most recent first.
 
+## feat(instagram): a project's slides close with its own name and "More at <its site>" (2026-12-14)
+
+**Problem:** on a `npm run carousel -- <draft> <N> --project <id>` build the closing slide was still signed with config.json `author.name`, and an option whose first comment has no text closed on "More of what I build" (first person), wrong for a product account.
+
+**Solution:** `app/lib/carousel.ts` takes an optional `DeckMeta.project` (set by `build-carousel.mjs` on another project's build only). Its closing slide is signed with the project's registry name; with no first-comment text it closes on "More at <site host>" (https:// and a trailing slash dropped, the link line under it shown only for a different host), or "More from <name>" with no link when the project has no `siteUrl`. A first comment with text stays the closing line. The main project's slides are byte for byte unchanged (checked against 5ff08e1's build). README: the `--project` paragraph.
+
+**Not built:** a link to the same site written with `www.` or a path still shows under "More at <site>".
+
 ## feat(instagram): npm run carousel builds any project's Instagram slides with that project's own name and site (2026-12-14)
 
 **Problem:** `npm run carousel` built only the main project's slides: the draft came from the drafts root or `instagram/`, the name, site and landing link from config.json `brand`, the PNGs went to `<draftsDir>/.visuals`, and the queue's carousel action looked in that one folder for every project by draft id, so two projects with the same draft id would have shared slides.
