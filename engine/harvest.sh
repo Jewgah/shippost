@@ -244,7 +244,8 @@ else
 fi
 
 # ---------- FEED ITEMS: screenshots/text the author dropped for react-to-the-feed ----------
-# ponytail: newest 5 files in <draftsDir>/feed/, the author curates; no scraping (Reddit anon JSON is 403).
+# ponytail: the newest hn digest plus the newest 5 other files in <draftsDir>/feed/ (the author curates), so a
+# daily hn-<date>.md never pushes a saved screenshot out; no scraping (Reddit anon JSON is 403).
 FEED_DIR="$BOOST_DIR/feed"
 # Today's Hacker News front page (dev/AI titles) lands in feed/hn-<date>.md. Fail-soft: offline, API
 # down or slow (the script gives up after 10 s) just leaves the existing feed files as they are.
@@ -254,7 +255,7 @@ fi
 if [ -d "$FEED_DIR" ] && [ -n "$(ls -A "$FEED_DIR" 2>/dev/null)" ]; then
   echo
   echo "### FEED ITEMS - trending posts the author saved for the react-to-the-feed pillar (Read each image; .txt/.md are pasted posts)"
-  ls -t "$FEED_DIR" | head -5 | while IFS= read -r f; do echo "  $FEED_DIR/$f"; done
+  ls -t "$FEED_DIR" | awk '/^hn-/ { if (!h++) print; next } o++ < 5' | while IFS= read -r f; do echo "  $FEED_DIR/$f"; done
 fi
 
 # ---------- POST PERFORMANCE: real LinkedIn numbers (app/scripts/linkedin-stats.mjs) ----------

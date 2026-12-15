@@ -18,7 +18,7 @@ export const DEFAULT_KEYWORDS = [
   'coding', 'code', 'compiler', 'API', 'open source', 'GitHub', 'Rust', 'Python', 'JavaScript', 'TypeScript',
   'Linux', 'database', 'engineer', 'engineers', 'engineering', 'devops',
   // how the work feels: the viral post reacted to AI anxiety, not to a tool
-  'vibe coding', 'burnout', 'layoffs', 'layoff', 'junior', 'juniors', 'senior', 'career', 'interview', 'interviews', 'tech job', 'tech jobs',
+  'vibe coding', 'burnout', 'layoffs', 'layoff', 'junior dev', 'junior devs', 'career', 'job interview', 'coding interview', 'tech job', 'tech jobs',
 ];
 
 const expandTilde = (p) => (p === '~' ? os.homedir() : p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p);

@@ -348,7 +348,7 @@ export default function GeneratePanel({ channel = "linkedin" }: { channel?: Chan
                 <span className="relative inline-flex h-3 w-3 rounded-full bg-accent" />
               </span>
               <div>
-                <div className="text-sm font-semibold text-fg">Writing your 5 drafts…</div>
+                <div className="text-sm font-semibold text-fg">Writing your drafts…</div>
                 <AnimatePresence mode="wait">
                   <motion.div
                     key={step}
