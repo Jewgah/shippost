@@ -164,9 +164,36 @@ describe("generate.sh (success path, stub claude)", () => {
     fs.writeFileSync(path.join(okDir, ".picks.jsonl"), stale + stale);
     fs.writeFileSync(path.join(okDir, "2031-01-02_000000.md"), "# LinkedIn drafts\n"); // unpicked, newer
     fs.writeFileSync(path.join(okDir, "2030-06-01_000000.md"), "# LinkedIn drafts\n"); // unpicked, OLDER: not counted
+    fs.writeFileSync(path.join(okDir, "2031-01-02_120000.md"), "# LinkedIn drafts\n\n_No post today:_ x\n"); // nothing to pick: not counted
     run("2031-01-03_000000"); // this run's own draft counts too
     const log = fs.readFileSync(path.join(okDir, ".run.log"), "utf8");
     expect(log).toContain("notify: you have not posted in 30 days, 2 drafts waiting");
+  }, 20_000);
+});
+
+// Quality mode (SKILL.md Step 3.5): an unsteered LinkedIn run asks for at most 2 options and may write none.
+describe("generate.sh quality mode (stub claude)", () => {
+  let qDir: string;
+  let qCfg: string;
+  let promptFile: string;
+  beforeAll(() => {
+    qDir = path.join(tmp, "drafts-quality");
+    fs.mkdirSync(qDir, { recursive: true });
+    promptFile = path.join(tmp, "quality-prompt.txt");
+    const stub = path.join(tmp, "claude-quality-stub.sh");
+    fs.writeFileSync(stub, `#!/bin/bash\nprintf '%s' "$2" > "${promptFile}"\nprintf '# LinkedIn drafts - d · 0 options · no post today\\n\\n_No post today:_ nothing\\n' > "${qDir}/\${SHIPPOST_STAMP}.md"\n`);
+    fs.chmodSync(stub, 0o755);
+    qCfg = path.join(tmp, "config-quality.json");
+    fs.writeFileSync(qCfg, JSON.stringify({ author: { name: "T" }, brand: { name: "B" }, harvest: { repoAllowlistFile: "x.txt", skillsRoot: path.join(tmp, "skills") }, output: { draftsDir: qDir }, engine: { claudeBin: stub, minGapHours: 46 } }));
+  });
+  it("an unsteered run asks for QUALITY MODE and a no-post file announces no post today", () => {
+    sh("generate.sh", { SHIPPOST_CONFIG: qCfg, SHIPPOST_STAMP: "2032-01-01_000000", SHIPPOST_FORCE: "1" });
+    expect(fs.readFileSync(promptFile, "utf8")).toContain("QUALITY MODE");
+    expect(fs.readFileSync(path.join(qDir, ".run.log"), "utf8")).toContain("notify: no post today");
+  }, 20_000);
+  it("a steered run keeps the 5 options (no QUALITY MODE)", () => {
+    sh("generate.sh", { SHIPPOST_CONFIG: qCfg, SHIPPOST_STAMP: "2032-01-02_000000", SHIPPOST_FORCE: "1", SHIPPOST_FOCUS: "my new app" });
+    expect(fs.readFileSync(promptFile, "utf8")).not.toContain("QUALITY MODE");
   }, 20_000);
 });
 

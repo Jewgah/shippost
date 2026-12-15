@@ -17,11 +17,15 @@ describe("feed-scan keywords", () => {
 });
 
 describe("feed-scan pickTop", () => {
-  it("keeps on-topic stories, most points first, at most 5", () => {
-    const items = [1, 2, 3, 4, 5, 6, 7].map((i) => story(i, `LLM thing ${i}`, i * 10));
-    items.push(story(8, "Knitting news", 999));
+  it("keeps on-topic stories, most comments first, points break ties, at most 8", () => {
+    const items = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => story(i, `LLM thing ${i}`, i * 10, { descendants: i % 2 ? 50 : 5 }));
+    items.push(story(10, "Knitting news", 999, { descendants: 999 }));
     const top = pickTop(items, DEFAULT_KEYWORDS);
-    expect(top.map((s: { id: number }) => s.id)).toEqual([7, 6, 5, 4, 3]);
+    expect(top.map((s: { id: number }) => s.id)).toEqual([9, 7, 5, 3, 1, 8, 6, 4]);
+  });
+  it("matches the career and feelings words", () => {
+    expect(matchesKeywords("Ask HN: Is anyone else burned out by vibe coding?", DEFAULT_KEYWORDS)).toBe(true);
+    expect(matchesKeywords("Layoffs at a big bank", DEFAULT_KEYWORDS)).toBe(true);
   });
   it("custom keywords replace the default list", () => {
     const items = [story(1, "AI is everywhere", 50), story(2, "Knitting patterns", 10)];
@@ -52,25 +56,27 @@ describe("feed-scan renderMarkdown", () => {
 });
 
 describe("feed-scan fetchFront", () => {
-  it("reads only the first 30 ids and shares one signal", async () => {
+  it("reads the first 90 top ids plus 30 Ask HN ids, deduped, and shares one signal", async () => {
     const ids = Array.from({ length: 500 }, (_, i) => i + 1);
+    const askIds = Array.from({ length: 200 }, (_, i) => i + 81); // 81..90 overlap the top list
     const seen: string[] = [];
     const signals = new Set<unknown>();
     const fake = async (url: string, opts: { signal: unknown }) => {
       seen.push(url);
       signals.add(opts.signal);
-      const body = url.endsWith("topstories.json") ? ids : story(Number(url.match(/item\/(\d+)/)![1]), "AI", 1);
+      const body = url.endsWith("topstories.json") ? ids : url.endsWith("askstories.json") ? askIds : story(Number(url.match(/item\/(\d+)/)![1]), "AI", 1);
       return { ok: true, json: async () => body };
     };
     const ac = new AbortController();
     const items = await fetchFront("http://x", ac.signal, fake as never);
-    expect(items).toHaveLength(30);
-    expect(seen).toHaveLength(31);
+    expect(items).toHaveLength(110);
+    expect(seen).toHaveLength(112);
     expect(signals.size).toBe(1);
   });
   it("a failing item is dropped, a failing list rejects", async () => {
     const ok = async (url: string) => {
       if (url.includes("/item/2.")) throw new Error("boom");
+      if (url.endsWith("askstories.json")) throw new Error("no ask list");
       return { ok: true, json: async () => (url.endsWith("topstories.json") ? [1, 2] : story(1, "AI", 1)) };
     };
     expect(await fetchFront("http://x", undefined, ok as never)).toHaveLength(1);

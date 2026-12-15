@@ -33,6 +33,10 @@ entirely on your machine. No server, no accounts, nothing uploaded.
   process, the before/after in hours or money, no tool name in the hook, a link to
   `brand.landingUrl`). The two developer pillars are capped at 2 of the 5 options, and every
   option is scored on whether a non-technical owner would recognise their own week in line 1.
+- **Quality mode on scheduled runs** - a run with no steering drafts at most 2 options, each one a reaction to
+  something developers are arguing about right now (a screenshot you saved, or the most commented Hacker News
+  and Ask HN stories the harvest pulls), or none at all: "no post today" beats a post that stays in your network.
+  A steered run still gives 5.
 - **Your voice** — it reads posts you've already published (via LinkedIn's data export)
   and matches them; a humanize pass strips the AI tells.
 - **Scrubbed** — every client/customer name, secret, and internal URL is removed. It only

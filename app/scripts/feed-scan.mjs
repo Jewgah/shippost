@@ -1,21 +1,24 @@
-// Fills the react-to-the-feed pillar by itself: the Hacker News front page, filtered to software
-// development and AI, written as <draftsDir>/feed/hn-<YYYY-MM-DD>.md. Run by engine/harvest.sh before
+// Fills the react-to-the-feed pillar by itself: the top Hacker News stories plus Ask HN, filtered to
+// software development, AI and dev careers, most discussed first, written as <draftsDir>/feed/hn-<YYYY-MM-DD>.md. Run by engine/harvest.sh before
 // the FEED ITEMS section; fully fail-soft (offline, API down or slow: write nothing, exit 0).
 // Public API only: no key, no cookie, a generic User-Agent, nothing about the author in any request.
-// Reddit is out of scope (anonymous JSON is 403). Tested in test/feedScan.test.ts (no network).
+// Reddit is out of scope (re-checked 2026-12-15: anonymous JSON is 403, the RSS feed 404). Tested in test/feedScan.test.ts (no network).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const FRONT_PAGE = 30; // the front page is the first 30 ids of topstories, not all 500
-export const TOP_N = 5;
+export const TOP_IDS = 90; // the first 3 pages of topstories: one 30-story front page held a single on-topic story (2026-12-13)
+export const ASK_IDS = 30; // Ask HN is where devs talk about how the work feels, the trigger behind the post that went viral
+export const TOP_N = 8;
 export const TIMEOUT_MS = 10000; // ONE budget for the whole scan, shared by every request
 export const DEFAULT_KEYWORDS = [
   'AI', 'LLM', 'LLMs', 'GPT', 'ChatGPT', 'OpenAI', 'Anthropic', 'Claude', 'Gemini', 'agent', 'agents', 'agentic',
   'machine learning', 'neural', 'software', 'programming', 'programmer', 'programmers', 'developer', 'developers',
   'coding', 'code', 'compiler', 'API', 'open source', 'GitHub', 'Rust', 'Python', 'JavaScript', 'TypeScript',
   'Linux', 'database', 'engineer', 'engineers', 'engineering', 'devops',
+  // how the work feels: the viral post reacted to AI anxiety, not to a tool
+  'vibe coding', 'burnout', 'layoffs', 'layoff', 'junior', 'juniors', 'senior', 'career', 'interview', 'interviews', 'tech job', 'tech jobs',
 ];
 
 const expandTilde = (p) => (p === '~' ? os.homedir() : p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p);
@@ -29,12 +32,12 @@ export function matchesKeywords(title, keywords) {
   return re.test(String(title || ''));
 }
 
-/** On-topic stories only, most points first, at most n. Items are raw HN item objects. */
+/** On-topic stories only, most comments first (a title devs argue about is a post trigger), then points, at most n. Items are raw HN item objects. */
 export function pickTop(items, keywords, n = TOP_N) {
   return (Array.isArray(items) ? items : [])
     .filter((s) => s && s.type === 'story' && !s.dead && !s.deleted && typeof s.title === 'string' && Number.isFinite(Number(s.id)))
     .filter((s) => matchesKeywords(s.title, keywords))
-    .sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0))
+    .sort((a, b) => (Number(b.descendants) || 0) - (Number(a.descendants) || 0) || (Number(b.score) || 0) - (Number(a.score) || 0))
     .slice(0, n);
 }
 
@@ -43,9 +46,9 @@ const oneLine = (s) => String(s).replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim(
 
 export function renderMarkdown(stories, date) {
   const lines = [
-    `# Hacker News front page, ${date}`,
+    `# Hacker News, most discussed dev and AI stories, ${date}`,
     '',
-    'These are Hacker News front-page titles about software development and AI. The author has not read the linked articles: react to the title and the discussion, never to claims about what the article says.',
+    'These are top Hacker News and Ask HN titles about software development, AI and dev careers, most commented first. A high comment count means developers are arguing about it: that is the feeling worth reacting to. The author has not read the linked articles: react to the title and the discussion, never to claims about what the article says.',
     '',
   ];
   stories.forEach((s, i) => {
@@ -61,7 +64,7 @@ export function renderMarkdown(stories, date) {
   return lines.join('\n');
 }
 
-/** Fetch the front page. `signal` is shared by every request, so the whole scan has one budget. */
+/** Fetch the top stories and Ask HN. `signal` is shared by every request, so the whole scan has one budget. */
 export async function fetchFront(base, signal, fetchImpl = fetch) {
   const headers = { 'User-Agent': 'shippost-feed-scan' };
   const getJson = async (url) => {
@@ -69,9 +72,11 @@ export async function fetchFront(base, signal, fetchImpl = fetch) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.json();
   };
-  const ids = await getJson(`${base}/topstories.json`);
-  if (!Array.isArray(ids)) throw new Error('unexpected topstories shape');
-  const items = await Promise.all(ids.slice(0, FRONT_PAGE).map((id) => getJson(`${base}/item/${encodeURIComponent(id)}.json`).catch(() => null)));
+  const top = await getJson(`${base}/topstories.json`);
+  if (!Array.isArray(top)) throw new Error('unexpected topstories shape');
+  const ask = await getJson(`${base}/askstories.json`).catch(() => []); // a missing Ask HN list only narrows the scan
+  const ids = [...new Set([...top.slice(0, TOP_IDS), ...(Array.isArray(ask) ? ask.slice(0, ASK_IDS) : [])])];
+  const items = await Promise.all(ids.map((id) => getJson(`${base}/item/${encodeURIComponent(id)}.json`).catch(() => null)));
   return items.filter(Boolean);
 }
 

@@ -9,7 +9,8 @@ import type { AddressInfo } from "node:net";
 
 // Acceptance check (loopit SP-03): app/scripts/feed-scan.mjs reads the Hacker News front page
 // (topstories.json then item/<id>.json, the public API v0 shape), keeps the dev/AI stories (default
-// keyword list, overridden by config feed.keywords), takes the 5 with the most points and writes ONE
+// keyword list, overridden by config feed.keywords), takes the 8 most commented (2026-12-15, was the 5
+// with the most points: comments are what spread a post) and writes ONE
 // file <draftsDir>/feed/hn-<YYYY-MM-DD>.md, overwritten on a second run the same day.
 // NEVER touches the network: SHIPPOST_HN_API points the script at a fixture server on 127.0.0.1, and a
 // preloaded guard rejects any fetch/https call to a host that is not loopback.
@@ -148,7 +149,7 @@ afterAll(async () => {
 });
 
 describe("feed-scan.mjs writes the day's Hacker News digest", () => {
-  it("keeps the top 5 dev/AI stories by points with title, points, comments, story and discussion URLs", async () => {
+  it("keeps the dev/AI stories, most commented first, with title, points, comments, story and discussion URLs", async () => {
     fixture = FIXTURE_A;
     const { cfg, draftsDir } = makeConfig("default");
     const { code, out } = await runScan(cfg);
@@ -160,7 +161,8 @@ describe("feed-scan.mjs writes the day's Hacker News digest", () => {
     expect([`hn-${localDay()}.md`, `hn-${utcDay()}.md`]).toContain(files[0]);
     const md = fs.readFileSync(path.join(draftsDir, "feed", files[0]), "utf8");
 
-    const kept = FIXTURE_A.slice(2, 7);
+    const kept = FIXTURE_A.slice(2); // the 7 on-topic stories, under the cap of 8
+    expect(md.indexOf("## 1. GitHub Copilot and the developer who stopped typing"), "the most commented story (929) is not first").toBeGreaterThan(-1);
     for (const s of kept) {
       expect(md, `missing title of a top dev/AI story: ${s.title}`).toContain(s.title);
       expect(md, `missing points of: ${s.title}`).toContain(String(s.score));
@@ -168,8 +170,8 @@ describe("feed-scan.mjs writes the day's Hacker News digest", () => {
       expect(md, `missing discussion URL of: ${s.title}`).toContain(`https://news.ycombinator.com/item?id=${s.id}`);
       if (s.url) expect(md, `missing story URL of: ${s.title}`).toContain(s.url);
     }
-    for (const s of [...FIXTURE_A.slice(0, 2), ...FIXTURE_A.slice(7)]) {
-      expect(md, `story should have been left out (off-topic or not in the top 5): ${s.title}`).not.toContain(s.title);
+    for (const s of FIXTURE_A.slice(0, 2)) {
+      expect(md, `story should have been left out (off-topic): ${s.title}`).not.toContain(s.title);
       expect(md).not.toContain(`item?id=${s.id}`);
     }
   }, 40_000);

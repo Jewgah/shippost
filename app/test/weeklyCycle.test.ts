@@ -129,7 +129,7 @@ describe("engine/generate.sh, the plain Sunday run", () => {
 
     const notes = notifyLines();
     expect(notes, "one notification for the whole run").toHaveLength(1);
-    expect(notes[0]).toContain("5 drafts ready, open the shippost app and pick one. Other socials waiting for your OK: acme X 2, acme Facebook 2, acme Instagram failed, acme-shop Facebook 2, acme-shop Instagram 2");
+    expect(notes[0]).toContain("2 drafts ready, open the shippost app and pick one. Other socials waiting for your OK: acme X 2, acme Facebook 2, acme Instagram failed, acme-shop Facebook 2, acme-shop Instagram 2");
   }, 60_000);
 
   it("a second plain run inside the gap: LinkedIn is skipped, each pair keeps its own guard, the failed one runs again", () => {

@@ -176,6 +176,13 @@ if [ -n "$FOCUS" ]; then
   PROMPT="$PROMPT  Additional steering for THIS run:$FOCUS"
   echo "$(date '+%F %T') steering:$FOCUS" >> "$LOG"
 fi
+# Quality mode: an unsteered LinkedIn run drafts at most 2 options, each reacting to a feed item, or
+# none at all (SKILL.md Step 3.5). A steered run is the author asking for options, so it keeps 5.
+QUALITY=0
+if [ -z "$FOCUS" ] && [ "$CHANNEL" = "linkedin" ]; then
+  QUALITY=1
+  PROMPT="$PROMPT  QUALITY MODE: follow Step 3.5 of the SKILL. It overrides the 5 above: at most 2 options, zero when nothing in the feed passes its bar."
+fi
 
 # Posting mode (personal-only is the default; company mode is opt-in in Settings).
 if [ "$CHANNEL" = "x" ]; then
@@ -221,6 +228,7 @@ count_waiting() {
     id="$(basename "$f" .md)"
     [[ "$id" > "$1" ]] || continue
     grep -qxF "$id" <<< "$picked" && continue
+    grep -q '^_No post today:_' "$f" 2>/dev/null && continue # a quality-mode run with nothing to pick
     n=$((n + 1))
   done
   printf '%s' "$n"
@@ -232,6 +240,18 @@ count_waiting() {
 # fractional seconds every app-written ts carries, hence the sub() before parsing.
 success_message() {
   local msg="5 drafts ready, open the shippost app and pick one"
+  if [ "${QUALITY:-0}" = "1" ]; then
+    if grep -q '^_No post today:_' "$draft" 2>/dev/null; then
+      printf '%s' "no post today: nothing in the feed was worth reacting to"; return
+    fi
+    local n
+    n="$(grep -cE '^## (⭐ )?Option [0-9]+' "$draft" 2>/dev/null)"
+    case "${n:-0}" in
+      0) ;; # no option header it can count: keep the default line
+      1) msg="1 draft ready, open the shippost app" ;;
+      *) msg="$n drafts ready, open the shippost app and pick one" ;;
+    esac
+  fi
   [ "$CHANNEL" = "x" ] && msg="5 X drafts ready, open the shippost app and pick one"
   case "$CHANNEL" in facebook|instagram|reddit|tiktok) msg="5 $CHANNEL drafts ready, open the shippost app and pick one" ;; esac
   [ -f "$PICKS" ] || { printf '%s' "$msg"; return; }
