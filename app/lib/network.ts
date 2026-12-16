@@ -126,7 +126,8 @@ function voice() {
 
 /** Draft an invite note for every to-do person who has none. One model call for the batch. */
 export async function draftNotes(): Promise<number> {
-  const people = readNetwork().people.filter((p) => p.status === "todo" && !p.note);
+  // ponytail: 30 per click keeps the JSON answer short enough to arrive whole; click again for the next 30.
+  const people = readNetwork().people.filter((p) => p.status === "todo" && !p.note).slice(0, 30);
   if (!people.length) return 0;
   const prompt = [
     voice(),
@@ -139,7 +140,7 @@ export async function draftNotes(): Promise<number> {
   let n = 0;
   people.forEach((p, i) => {
     const note = String(out[String(i)] ?? "").trim().slice(0, 300);
-    if (!note) return;
+    if (!note || s.people[p.profile]?.note) return; // a note typed during the model call wins
     s.people[p.profile] = { ...s.people[p.profile], note };
     n++;
   });

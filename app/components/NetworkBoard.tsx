@@ -34,8 +34,9 @@ export default function NetworkBoard({ initial }: { initial: Data }) {
   const [url, setUrl] = useState("");
   const [post, setPost] = useState("");
 
-  const act = async (key: string, body: Record<string, unknown>) => {
-    setBusy(key);
+  // key null = a quiet save (on blur): it must not disable the button being clicked, or the click is lost.
+  const act = async (key: string | null, body: Record<string, unknown>) => {
+    if (key) setBusy(key);
     setErr(null);
     try {
       setData(await api(body));
@@ -44,12 +45,12 @@ export default function NetworkBoard({ initial }: { initial: Data }) {
       setErr(e instanceof Error ? e.message : String(e));
       return false;
     } finally {
-      setBusy(null);
+      if (key) setBusy(null);
     }
   };
   const flash = (m: string) => {
     setToast(m);
-    setTimeout(() => setToast(null), 3000);
+    setTimeout(() => setToast((t) => (t === m ? null : t)), 3000);
   };
 
   const people = data.people.filter((p) => showDone || p.status === "todo");
@@ -69,7 +70,7 @@ export default function NetworkBoard({ initial }: { initial: Data }) {
         <div className="mb-3 flex items-baseline justify-between gap-3">
           <h2 className="text-lg font-semibold text-fg">People to connect with ({todoPeople})</h2>
           {needNotes && (
-            <button type="button" className={btn} disabled={busy !== null} onClick={() => act("notes", { action: "draftNotes" })}>
+            <button type="button" className={btn} disabled={busy !== null} onClick={async () => (await act("notes", { action: "draftNotes" })) && setNotes((m) => Object.fromEntries(Object.entries(m).filter(([, v]) => v)))}>
               {busy === "notes" ? "Drafting…" : "Draft invite notes"}
             </button>
           )}
@@ -101,7 +102,7 @@ export default function NetworkBoard({ initial }: { initial: Data }) {
                     <textarea
                       value={note}
                       onChange={(e) => setNotes((m) => ({ ...m, [p.profile]: e.target.value }))}
-                      onBlur={() => notes[p.profile] !== undefined && notes[p.profile] !== p.note && act(p.profile, { action: "person", profile: p.profile, note: notes[p.profile] })}
+                      onBlur={() => notes[p.profile] !== undefined && notes[p.profile] !== p.note && act(null, { action: "person", profile: p.profile, note: notes[p.profile] })}
                       rows={2}
                       placeholder="No note yet: Draft invite notes, or write one"
                       className="w-full resize-y bg-transparent text-sm text-fg outline-none"
@@ -165,7 +166,7 @@ export default function NetworkBoard({ initial }: { initial: Data }) {
                 <textarea
                   value={draft}
                   onChange={(e) => setDrafts((m) => ({ ...m, [c.id]: e.target.value }))}
-                  onBlur={() => drafts[c.id] !== undefined && drafts[c.id] !== c.draft && act(c.id, { action: "comment", id: c.id, draft: drafts[c.id] })}
+                  onBlur={() => drafts[c.id] !== undefined && drafts[c.id] !== c.draft && act(null, { action: "comment", id: c.id, draft: drafts[c.id] })}
                   rows={Math.min(6, Math.max(2, Math.ceil(draft.length / 70)))}
                   className="mt-2 w-full resize-y rounded-xl border border-border bg-bg p-3 text-sm text-fg outline-none focus:border-accent"
                 />
