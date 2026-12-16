@@ -61,6 +61,13 @@ On the board's top picks, the pencil on a post's preview lets you **edit the tex
 read it (Cmd/Ctrl+Enter saves, Esc cancels). Only that option's post (section A) changes in the draft
 file. As with an AI rewrite, a queued copy of the post takes the new text and loses its approval.
 
+The **Network** tab (the people icon in the top bar) helps your posts get past your own network. It lists
+everyone who commented on your posts, with a drafted invite note that thanks them for what they actually
+said, and drafts a comment in your voice for any bigger post whose link and text you paste. The app never
+acts on LinkedIn there: "Copy + open" copies the text and opens the profile or post in your browser, and you
+press Connect or paste the comment yourself (LinkedIn's User Agreement forbids tools that send invites or
+comments for you). Done and skipped items are kept in `<draftsDir>/.linkedin/network.json`.
+
 ### Images (optional)
 
 Every option comes with three visual ideas, and the first one carries a ready-to-render

@@ -81,6 +81,7 @@ const PAGES = [
     ],
   },
   { path: "/stats", widgets: [] },
+  { path: "/network", widgets: [] },
   {
     path: "/replies",
     widgets: [

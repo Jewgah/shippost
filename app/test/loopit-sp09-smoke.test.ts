@@ -245,6 +245,7 @@ async function fixture(o: Opts): Promise<{ base: string; hits: Hit[] }> {
     if (method !== "GET" && method !== "HEAD") return json({ ok: true });
     if (u.pathname === "/") return html(200, homePage(o));
     if (u.pathname === "/stats") return html(200, statsPage(o));
+    if (u.pathname === "/network") return html(200, page("shippost network", `<a href="/">\u2190 back</a><h1>Grow your network</h1>`, ""));
     if (u.pathname === "/settings") return o.settingsStatus ? html(o.settingsStatus, "<!doctype html><title>Error</title><h1>Internal Server Error</h1>") : html(200, settingsPage());
     if (u.pathname === "/replies") return html(200, repliesPage(o));
     if (u.pathname.startsWith("/__probe/")) {
